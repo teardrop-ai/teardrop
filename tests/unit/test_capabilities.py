@@ -127,7 +127,7 @@ def test_community_rows_are_credit_only_and_platform_rows_are_skipped(reg):
 
 
 def test_x402_payable_matches_gateway_rule():
-    from teardrop.mcp_gateway import _x402_payable
+    from teardrop.mcp_gateway._payments import _x402_payable
 
     manifest = build_capability_manifest(community=[_community()])
 

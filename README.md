@@ -537,7 +537,7 @@ Set `DATABASE_URL` to your Neon connection string. Plain `postgresql://` is pref
 teardrop/
   app.py              # FastAPI app, lifespan, middleware, background workers, router registration
   main.py             # Compatibility entrypoint (re-exports teardrop.app)
-  routers/            # APIRouter modules (agent.py, billing.py, marketplace.py, auth.py, admin/, org/, …)
+  routers/            # APIRouter modules (agent.py, billing.py, marketplace/, auth.py, system.py, discovery.py, admin/, org/, …)
   config.py           # Settings via pydantic-settings (reads .env)
   auth.py             # RS256 JWT & refresh tokens (email, client_credentials, SIWE)
   users/              # Org + User models, CRUD, PBKDF2-SHA256 password hashing
@@ -548,7 +548,7 @@ teardrop/
   memory.py           # Per-org pgvector memory: LLM extraction, recall, CRUD
   agent/              # LangGraph graph, nodes, LLM factory, runtime context/events
   agent_runtime.py    # Agent run orchestration (scheduled/event-triggered runs)
-  mcp_gateway.py      # MCP gateway middleware (direct tool invocation + billing)
+  mcp_gateway/        # MCP gateway middleware package (direct tool invocation + billing)
 tools/
   registry.py         # ToolRegistry: versioned, with deprecation lifecycle
   mcp_server.py       # Standalone MCPServer for MCP protocol clients

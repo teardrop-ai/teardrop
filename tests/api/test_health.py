@@ -258,7 +258,7 @@ async def test_public_reputation_metadata_and_cache(api_client, monkeypatch):
         },
     }
     monkeypatch.setattr(
-        "teardrop.routers.system.get_public_reputation_snapshot",
+        "teardrop.routers.discovery.get_public_reputation_snapshot",
         AsyncMock(return_value=snapshot),
     )
 
@@ -443,7 +443,7 @@ async def test_x402_discovery_metadata(api_client, test_settings, monkeypatch):
     test_settings.mcp_x402_enabled = True
     test_settings.x402_onboarding_enabled = False
     monkeypatch.setattr(
-        "teardrop.routers.system.build_402_response_body",
+        "teardrop.routers.discovery.build_402_response_body",
         lambda: {
             "error": "Payment required",
             "accepts": [{"scheme": "exact", "network": "eip155:8453", "maxAmountRequired": "0.01"}],
@@ -622,7 +622,7 @@ async def test_x402_discovery_hides_bootstrap_when_disabled(anon_client, test_se
     test_settings.x402_onboarding_enabled = True
     setattr(test_settings, disabled_flag, False)
     monkeypatch.setattr(
-        "teardrop.routers.system.build_402_response_body",
+        "teardrop.routers.discovery.build_402_response_body",
         lambda: {"accepts": [], "x402Version": 2},
     )
     requirements_mock = AsyncMock()
@@ -644,7 +644,7 @@ async def test_x402_discovery_survives_unavailable_bootstrap_requirements(anon_c
     test_settings.machine_provisioning_enabled = True
     test_settings.x402_onboarding_enabled = True
     monkeypatch.setattr(
-        "teardrop.routers.system.build_402_response_body",
+        "teardrop.routers.discovery.build_402_response_body",
         lambda: {"accepts": [], "x402Version": 2},
     )
     monkeypatch.setattr(
@@ -668,13 +668,13 @@ async def test_x402_discovery_redacts_bootstrap_errors(anon_client, test_setting
     test_settings.machine_provisioning_enabled = True
     test_settings.x402_onboarding_enabled = True
     secret = "test-only-sensitive-payment-detail"
-    monkeypatch.setattr("teardrop.routers.system.build_402_response_body", lambda: {"accepts": [], "x402Version": 2})
+    monkeypatch.setattr("teardrop.routers.discovery.build_402_response_body", lambda: {"accepts": [], "x402Version": 2})
     monkeypatch.setattr(
         "teardrop.onboarding.get_bootstrap_payment_requirements",
         AsyncMock(side_effect=RuntimeError(secret)),
     )
 
-    with caplog.at_level("DEBUG", logger="teardrop.routers.system"):
+    with caplog.at_level("DEBUG", logger="teardrop.routers.discovery"):
         response = await anon_client.get("/.well-known/x402")
 
     assert response.status_code == 200

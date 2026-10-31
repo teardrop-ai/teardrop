@@ -77,7 +77,7 @@ CI checks lint, formatting, migration prefixes, and exported-spec drift. Scope a
 ## Important Files
 - Entry and lifecycle: `teardrop/app.py`, `teardrop/_lifespan.py`, `teardrop/routers/__init__.py`
 - Agent: `teardrop/agent_runtime.py`, `agent/graph.py`, `tools/executor.py`
-- Gateway: `teardrop/mcp_gateway.py` (free-tool allowlist `_ANON_FREE_TOOLS`), `teardrop/funnel_counters.py`
+- Gateway: `teardrop/mcp_gateway/` (dispatch in `middleware.py`, billing gate in `_payment_gate.py`, settlement in `_settlement.py`, free-tool allowlist `_ANON_FREE_TOOLS` in `_payments.py`), `teardrop/funnel_counters.py`
 - Config: `teardrop/config.py`, `.env.example`, `docker-compose.yml`, `Dockerfile`, `render.yaml`
 - Build and lint: `pyproject.toml` (ruff `required-version = ">=0.16.0"`, pytest `asyncio_mode = "auto"`, coverage `fail_under = 75`), `requirements.txt`, `requirements-dev.txt`
 - Migrations: `migrations/runner.py`, `scripts/check_migration_prefixes.py`

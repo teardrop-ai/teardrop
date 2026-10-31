@@ -24,6 +24,7 @@ def register_routers(app: FastAPI) -> None:
         agent_tools,
         auth,
         billing,
+        discovery,
         labeling,
         marketplace,
         marketplace_agents,
@@ -41,6 +42,7 @@ def register_routers(app: FastAPI) -> None:
     from teardrop.routers.org import tools as org_tools
 
     app.include_router(system.router)
+    app.include_router(discovery.router)
     app.include_router(auth.router)
     app.include_router(wallets.router)
     app.include_router(agent.router)

@@ -29,7 +29,7 @@ _AUTHOR_CONFIG = AuthorConfig(
 
 @pytest.mark.anyio
 async def test_set_author_config_success(admin_api_client, monkeypatch):
-    monkeypatch.setattr("teardrop.routers.marketplace.set_author_config", AsyncMock(return_value=_AUTHOR_CONFIG))
+    monkeypatch.setattr("teardrop.routers.marketplace.author.set_author_config", AsyncMock(return_value=_AUTHOR_CONFIG))
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -52,7 +52,7 @@ async def test_set_author_config_success(admin_api_client, monkeypatch):
 async def test_set_author_config_forbidden_for_member(api_client, monkeypatch):
     """Non-admin members cannot change the settlement wallet (financial control)."""
     set_mock = AsyncMock(return_value=_AUTHOR_CONFIG)
-    monkeypatch.setattr("teardrop.routers.marketplace.set_author_config", set_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.author.set_author_config", set_mock)
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -97,7 +97,7 @@ async def test_set_author_config_success_for_siwe_owner(api_client, monkeypatch)
         "teardrop.wallets.get_wallet_by_address",
         AsyncMock(return_value=SimpleNamespace(org_id="test-org-id", user_id="siwe-user-id")),
     )
-    monkeypatch.setattr("teardrop.routers.marketplace.set_author_config", AsyncMock(return_value=_AUTHOR_CONFIG))
+    monkeypatch.setattr("teardrop.routers.marketplace.author.set_author_config", AsyncMock(return_value=_AUTHOR_CONFIG))
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -142,7 +142,7 @@ async def test_set_author_config_rejects_foreign_wallet_for_siwe_owner(api_clien
         "teardrop.wallets.get_wallet_by_address",
         AsyncMock(return_value=SimpleNamespace(org_id="test-org-id", user_id="siwe-user-id")),
     )
-    monkeypatch.setattr("teardrop.routers.marketplace.set_author_config", set_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.author.set_author_config", set_mock)
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -171,7 +171,7 @@ async def test_set_author_config_rejects_foreign_wallet_for_siwe_owner(api_clien
 @pytest.mark.anyio
 async def test_set_author_config_invalid_wallet(admin_api_client, monkeypatch):
     monkeypatch.setattr(
-        "teardrop.routers.marketplace.set_author_config",
+        "teardrop.routers.marketplace.author.set_author_config",
         AsyncMock(side_effect=ValueError("Invalid wallet address")),
     )
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
@@ -196,7 +196,7 @@ async def test_set_author_config_invalid_wallet(admin_api_client, monkeypatch):
 
 @pytest.mark.anyio
 async def test_get_author_config_success(api_client, monkeypatch):
-    monkeypatch.setattr("teardrop.routers.marketplace.get_author_config", AsyncMock(return_value=_AUTHOR_CONFIG))
+    monkeypatch.setattr("teardrop.routers.marketplace.author.get_author_config", AsyncMock(return_value=_AUTHOR_CONFIG))
 
     resp = await api_client.get("/marketplace/author-config")
     assert resp.status_code == 200
@@ -208,7 +208,7 @@ async def test_get_author_config_not_configured(api_client, monkeypatch):
     """When no config exists the endpoint returns 200 with null fields so the
     dashboard can render the 'not yet configured' state instead of treating it
     as an error."""
-    monkeypatch.setattr("teardrop.routers.marketplace.get_author_config", AsyncMock(return_value=None))
+    monkeypatch.setattr("teardrop.routers.marketplace.author.get_author_config", AsyncMock(return_value=None))
 
     resp = await api_client.get("/marketplace/author-config")
     assert resp.status_code == 200
@@ -221,7 +221,7 @@ async def test_get_author_config_not_configured(api_client, monkeypatch):
 
 @pytest.mark.anyio
 async def test_get_balance(api_client, monkeypatch):
-    monkeypatch.setattr("teardrop.routers.marketplace.get_author_balance", AsyncMock(return_value=50_000))
+    monkeypatch.setattr("teardrop.routers.marketplace.author.get_author_balance", AsyncMock(return_value=50_000))
 
     resp = await api_client.get("/marketplace/balance")
     assert resp.status_code == 200
@@ -245,7 +245,7 @@ async def test_get_earnings(api_client, monkeypatch):
         created_at=_NOW,
     )
     monkeypatch.setattr(
-        "teardrop.routers.marketplace.get_author_earnings_history",
+        "teardrop.routers.marketplace.author.get_author_earnings_history",
         AsyncMock(return_value=([earning], None)),
     )
 
@@ -268,7 +268,7 @@ async def test_get_earnings_by_tool(api_client, monkeypatch):
         total_platform_share_usdc=9_000,
     )
     monkeypatch.setattr(
-        "teardrop.routers.marketplace.get_author_earnings_by_tool",
+        "teardrop.routers.marketplace.author.get_author_earnings_by_tool",
         AsyncMock(return_value=[summary]),
     )
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
@@ -324,8 +324,8 @@ async def test_request_withdrawal_success(admin_api_client, monkeypatch):
         created_at=_NOW,
     )
     rate_limit_mock = AsyncMock()
-    monkeypatch.setattr("teardrop.routers.marketplace._enforce_rate_limit", rate_limit_mock)
-    monkeypatch.setattr("teardrop.routers.marketplace.request_withdrawal", AsyncMock(return_value=withdrawal))
+    monkeypatch.setattr("teardrop.routers.marketplace.author._enforce_rate_limit", rate_limit_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.author.request_withdrawal", AsyncMock(return_value=withdrawal))
 
     import teardrop.config as config
 
@@ -347,7 +347,7 @@ async def test_request_withdrawal_success(admin_api_client, monkeypatch):
 async def test_request_withdrawal_forbidden_for_member(api_client, monkeypatch):
     """Non-admin members cannot move funds out of the org balance."""
     withdraw_mock = AsyncMock()
-    monkeypatch.setattr("teardrop.routers.marketplace.request_withdrawal", withdraw_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.author.request_withdrawal", withdraw_mock)
 
     resp = await api_client.post("/marketplace/withdraw", json={"amount_usdc": 200_000})
     assert resp.status_code == 403
@@ -373,8 +373,8 @@ async def test_request_withdrawal_requires_owning_siwe_machine_org(api_client, m
         created_at=_NOW,
     )
     withdraw_mock = AsyncMock(return_value=withdrawal)
-    monkeypatch.setattr("teardrop.routers.marketplace._enforce_rate_limit", AsyncMock())
-    monkeypatch.setattr("teardrop.routers.marketplace.request_withdrawal", withdraw_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.author._enforce_rate_limit", AsyncMock())
+    monkeypatch.setattr("teardrop.routers.marketplace.author.request_withdrawal", withdraw_mock)
 
     async def _mock_siwe_auth():
         return {
@@ -414,7 +414,7 @@ async def test_request_withdrawal_forbidden_for_machine_credentials(api_client, 
     from teardrop.main import app
 
     withdraw_mock = AsyncMock()
-    monkeypatch.setattr("teardrop.routers.marketplace.request_withdrawal", withdraw_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.author.request_withdrawal", withdraw_mock)
 
     async def _mock_machine_auth():
         return {
@@ -445,7 +445,7 @@ async def test_request_withdrawal_forbidden_for_non_owning_siwe(api_client, monk
 
     siwe_address = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"
     withdraw_mock = AsyncMock()
-    monkeypatch.setattr("teardrop.routers.marketplace.request_withdrawal", withdraw_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.author.request_withdrawal", withdraw_mock)
 
     async def _mock_siwe_auth():
         return {
@@ -480,9 +480,9 @@ async def test_request_withdrawal_rate_limited(admin_api_client, monkeypatch):
     from fastapi import HTTPException
 
     withdraw_mock = AsyncMock()
-    monkeypatch.setattr("teardrop.routers.marketplace.request_withdrawal", withdraw_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.author.request_withdrawal", withdraw_mock)
     monkeypatch.setattr(
-        "teardrop.routers.marketplace._enforce_rate_limit",
+        "teardrop.routers.marketplace.author._enforce_rate_limit",
         AsyncMock(side_effect=HTTPException(status_code=429, detail="Rate limit exceeded for withdrawal requests.")),
     )
 
@@ -494,7 +494,7 @@ async def test_request_withdrawal_rate_limited(admin_api_client, monkeypatch):
 @pytest.mark.anyio
 async def test_request_withdrawal_insufficient(admin_api_client, monkeypatch):
     monkeypatch.setattr(
-        "teardrop.routers.marketplace.request_withdrawal",
+        "teardrop.routers.marketplace.author.request_withdrawal",
         AsyncMock(side_effect=ValueError("Insufficient balance")),
     )
 
@@ -522,9 +522,9 @@ async def test_catalog_success(anon_client, monkeypatch):
         success_rate=0.96,
         unique_caller_count=17,
     )
-    monkeypatch.setattr("teardrop.routers.marketplace.get_marketplace_catalog", AsyncMock(return_value=[tool]))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_tool_pricing_overrides", AsyncMock(return_value={}))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_current_pricing", AsyncMock(return_value=None))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_marketplace_catalog", AsyncMock(return_value=[tool]))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_tool_pricing_overrides", AsyncMock(return_value={}))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_current_pricing", AsyncMock(return_value=None))
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -565,10 +565,10 @@ async def test_marketplace_quote_uses_billing_resolver(anon_client, monkeypatch)
     )
     catalog_mock = AsyncMock(return_value=tool)
     resolver_mock = AsyncMock(return_value=2500)
-    monkeypatch.setattr("teardrop.routers.marketplace.get_marketplace_catalog_tool", catalog_mock)
-    monkeypatch.setattr("teardrop.routers.marketplace.get_tool_pricing_overrides", AsyncMock(return_value={}))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_live_pricing", AsyncMock(return_value=None))
-    monkeypatch.setattr("teardrop.routers.marketplace.resolve_tool_cost", resolver_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_marketplace_catalog_tool", catalog_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_tool_pricing_overrides", AsyncMock(return_value={}))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_live_pricing", AsyncMock(return_value=None))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.resolve_tool_cost", resolver_mock)
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -608,10 +608,10 @@ async def test_marketplace_quote_normalizes_platform_name(anon_client, monkeypat
         tool_type="platform",
     )
     resolver_mock = AsyncMock(return_value=1000)
-    monkeypatch.setattr("teardrop.routers.marketplace.get_marketplace_catalog_tool", AsyncMock(return_value=tool))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_tool_pricing_overrides", AsyncMock(return_value={}))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_live_pricing", AsyncMock(return_value=None))
-    monkeypatch.setattr("teardrop.routers.marketplace.resolve_tool_cost", resolver_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_marketplace_catalog_tool", AsyncMock(return_value=tool))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_tool_pricing_overrides", AsyncMock(return_value={}))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_live_pricing", AsyncMock(return_value=None))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.resolve_tool_cost", resolver_mock)
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -630,7 +630,7 @@ async def test_marketplace_quote_normalizes_platform_name(anon_client, monkeypat
 @pytest.mark.anyio
 async def test_marketplace_quote_rejects_invalid_or_unknown_tool(anon_client, monkeypatch):
     catalog_mock = AsyncMock(return_value=None)
-    monkeypatch.setattr("teardrop.routers.marketplace.get_marketplace_catalog_tool", catalog_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_marketplace_catalog_tool", catalog_mock)
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -724,9 +724,9 @@ async def test_catalog_category_and_popularity_params(anon_client, monkeypatch):
         total_calls=12,
     )
     catalog_mock = AsyncMock(return_value=[tool])
-    monkeypatch.setattr("teardrop.routers.marketplace.get_marketplace_catalog", catalog_mock)
-    monkeypatch.setattr("teardrop.routers.marketplace.get_tool_pricing_overrides", AsyncMock(return_value={}))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_current_pricing", AsyncMock(return_value=None))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_marketplace_catalog", catalog_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_tool_pricing_overrides", AsyncMock(return_value={}))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_current_pricing", AsyncMock(return_value=None))
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -746,9 +746,9 @@ async def test_catalog_category_and_popularity_params(anon_client, monkeypatch):
 @pytest.mark.anyio
 async def test_catalog_q_param_passed_through(anon_client, monkeypatch):
     catalog_mock = AsyncMock(return_value=[])
-    monkeypatch.setattr("teardrop.routers.marketplace.get_marketplace_catalog", catalog_mock)
-    monkeypatch.setattr("teardrop.routers.marketplace.get_tool_pricing_overrides", AsyncMock(return_value={}))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_current_pricing", AsyncMock(return_value=None))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_marketplace_catalog", catalog_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_tool_pricing_overrides", AsyncMock(return_value={}))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_current_pricing", AsyncMock(return_value=None))
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -767,9 +767,9 @@ async def test_catalog_q_param_passed_through(anon_client, monkeypatch):
 @pytest.mark.anyio
 async def test_catalog_q_and_org_slug_params(anon_client, monkeypatch):
     catalog_mock = AsyncMock(return_value=[])
-    monkeypatch.setattr("teardrop.routers.marketplace.get_marketplace_catalog", catalog_mock)
-    monkeypatch.setattr("teardrop.routers.marketplace.get_tool_pricing_overrides", AsyncMock(return_value={}))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_current_pricing", AsyncMock(return_value=None))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_marketplace_catalog", catalog_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_tool_pricing_overrides", AsyncMock(return_value={}))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_current_pricing", AsyncMock(return_value=None))
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -794,8 +794,8 @@ async def test_author_index_success(anon_client, monkeypatch):
     ]
     authors_mock = AsyncMock(return_value=authors)
     rate_limit_mock = AsyncMock()
-    monkeypatch.setattr("teardrop.routers.marketplace.list_marketplace_authors_data", authors_mock)
-    monkeypatch.setattr("teardrop.routers.marketplace._enforce_rate_limit", rate_limit_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.list_marketplace_authors_data", authors_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog._enforce_rate_limit", rate_limit_mock)
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -816,8 +816,8 @@ async def test_author_index_success(anon_client, monkeypatch):
 @pytest.mark.anyio
 async def test_author_index_forwards_search_and_cursor(anon_client, monkeypatch):
     authors_mock = AsyncMock(return_value=[])
-    monkeypatch.setattr("teardrop.routers.marketplace.list_marketplace_authors_data", authors_mock)
-    monkeypatch.setattr("teardrop.routers.marketplace._enforce_rate_limit", AsyncMock())
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.list_marketplace_authors_data", authors_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog._enforce_rate_limit", AsyncMock())
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -836,10 +836,10 @@ async def test_author_index_forwards_search_and_cursor(anon_client, monkeypatch)
 async def test_author_index_emits_cursor_for_full_page(anon_client, monkeypatch):
     author = {"org_slug": "acme", "org_name": "Acme", "tool_count": 2, "total_calls": 7}
     monkeypatch.setattr(
-        "teardrop.routers.marketplace.list_marketplace_authors_data",
+        "teardrop.routers.marketplace.catalog.list_marketplace_authors_data",
         AsyncMock(return_value=[author]),
     )
-    monkeypatch.setattr("teardrop.routers.marketplace._enforce_rate_limit", AsyncMock())
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog._enforce_rate_limit", AsyncMock())
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -899,9 +899,9 @@ async def test_catalog_detail_success(anon_client, monkeypatch):
         total_calls=7,
     )
     detail_mock = AsyncMock(return_value=tool)
-    monkeypatch.setattr("teardrop.routers.marketplace.get_marketplace_catalog_tool", detail_mock)
-    monkeypatch.setattr("teardrop.routers.marketplace.get_tool_pricing_overrides", AsyncMock(return_value={}))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_current_pricing", AsyncMock(return_value=None))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_marketplace_catalog_tool", detail_mock)
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_tool_pricing_overrides", AsyncMock(return_value={}))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_current_pricing", AsyncMock(return_value=None))
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -932,12 +932,12 @@ async def test_author_profile_success(anon_client, monkeypatch):
         total_calls=7,
     )
     monkeypatch.setattr(
-        "teardrop.routers.marketplace.get_marketplace_author_summary",
+        "teardrop.routers.marketplace.catalog.get_marketplace_author_summary",
         AsyncMock(return_value={"org_slug": "acme", "org_name": "Acme", "tool_count": 1, "total_calls": 7}),
     )
-    monkeypatch.setattr("teardrop.routers.marketplace.get_marketplace_catalog", AsyncMock(return_value=[tool]))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_tool_pricing_overrides", AsyncMock(return_value={}))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_current_pricing", AsyncMock(return_value=None))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_marketplace_catalog", AsyncMock(return_value=[tool]))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_tool_pricing_overrides", AsyncMock(return_value={}))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_current_pricing", AsyncMock(return_value=None))
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -969,9 +969,9 @@ async def test_marketplace_llms_txt(anon_client, monkeypatch):
         category="utility",
         total_calls=7,
     )
-    monkeypatch.setattr("teardrop.routers.marketplace.get_marketplace_catalog", AsyncMock(return_value=[tool]))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_tool_pricing_overrides", AsyncMock(return_value={}))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_current_pricing", AsyncMock(return_value=None))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_marketplace_catalog", AsyncMock(return_value=[tool]))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_tool_pricing_overrides", AsyncMock(return_value={}))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_current_pricing", AsyncMock(return_value=None))
     monkeypatch.setenv("MARKETPLACE_ENABLED", "true")
 
     import teardrop.config as config
@@ -1293,10 +1293,10 @@ async def test_price_parity_across_surfaces(api_client, monkeypatch, listed_pric
     pool.fetch = AsyncMock(return_value=[_community_catalog_row()])
     monkeypatch.setattr("marketplace._pool", pool)
     monkeypatch.setattr("marketplace.get_org_tool_price_by_qualified_name", AsyncMock(return_value=listed_price))
-    for module in ("teardrop.routers.marketplace", "billing"):
+    for module in ("teardrop.routers.marketplace.catalog", "billing"):
         monkeypatch.setattr(f"{module}.get_tool_pricing_overrides", AsyncMock(return_value={}))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_current_pricing", AsyncMock(return_value=rule))
-    monkeypatch.setattr("teardrop.routers.marketplace.get_live_pricing", AsyncMock(return_value=rule))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_current_pricing", AsyncMock(return_value=rule))
+    monkeypatch.setattr("teardrop.routers.marketplace.catalog.get_live_pricing", AsyncMock(return_value=rule))
     monkeypatch.setattr("billing.get_current_pricing", AsyncMock(return_value=rule))
     monkeypatch.setattr("billing.get_live_pricing", AsyncMock(return_value=rule))
 

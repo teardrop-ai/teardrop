@@ -105,7 +105,7 @@ def build_capability_manifest(
                 input_schema=tool.input_schema,
                 output_schema=tool.output_schema,
                 cost_usdc=tool.cost_usdc,
-                # Credit-only until anonymous payers get earnings attribution; mirrors mcp_gateway._x402_payable.
+                # Credit-only until anonymous payers get earnings attribution; mirrors mcp_gateway._payments._x402_payable.
                 x402_payable=False,
                 reputation=_observed(reputation.get(tool.qualified_name)),
             )

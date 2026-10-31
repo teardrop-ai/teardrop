@@ -1020,7 +1020,8 @@ class TestSubscriptions:
 @pytest.mark.anyio
 class TestMarketplaceSubscriptionRouter:
     async def test_router_maps_self_subscribe_to_400(self, monkeypatch):
-        from teardrop.routers.marketplace import SubscribeRequest, subscribe_to_marketplace_tool
+        from teardrop.routers.marketplace.schemas import SubscribeRequest
+        from teardrop.routers.marketplace.subscriptions import subscribe_to_marketplace_tool
 
         monkeypatch.setattr(
             "marketplace.subscribe_to_tool",

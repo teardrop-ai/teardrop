@@ -204,7 +204,7 @@ Load `teardrop-domain-invariants` when the task touches:
 - `marketplace/`
 - `mcp_client/`
 - `org_tools/`
-- `teardrop/mcp_gateway.py`
+- `teardrop/mcp_gateway/`
 - `teardrop/main.py`
 - `tools/definitions/delegate_to_agent.py`
 

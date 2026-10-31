@@ -102,7 +102,7 @@ TOPICS: dict[str, TopicConfig] = {
             "org_tools",
             "teardrop/app.py",
             "teardrop/a2a_client.py",
-            "teardrop/mcp_gateway.py",
+            "teardrop/mcp_gateway",
             "migrations/versions",
             ".github/skills/teardrop-domain-invariants/SKILL.md",
         ),

@@ -43,7 +43,7 @@ You are a precise, thoughtful software engineer who prioritizes **correctness fi
 - x402 on-chain flow: billing/__init__.py -> verify_payment(), settle_payment(), requirement cache rebuild.
 - Stripe top-up/webhook flow: billing/__init__.py -> create_stripe_checkout_session(), handle_stripe_webhook().
 - Marketplace catalog and prices: marketplace/__init__.py -> get_marketplace_catalog(), get_platform_tool_price(), get_org_tool_price_by_qualified_name().
-- MCP billing gate: mcp_gateway.py -> MCPGatewayMiddleware._billing_gate().
+- MCP billing gate: mcp_gateway/_payment_gate.py -> MCPGatewayMiddleware._billing_gate().
 - A2A delegation and billing context: tools/definitions/delegate_to_agent.py + agent/nodes.py _delegate_invoke wrapper.
 - Planner and tool execution behavior: agent/nodes.py -> planner_node(), tool_executor_node(), _run_tool_call().
 - Org LLM config resolution path: app.py _safe_llm_config() -> metadata["_llm_config"] -> agent/nodes.py LLM selection.

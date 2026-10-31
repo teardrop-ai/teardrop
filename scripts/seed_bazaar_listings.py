@@ -158,7 +158,7 @@ class Quote:
 
 def seedable_tools() -> list[str]:
     """Latest platform tools that answer anonymous MCP calls with an x402 challenge."""
-    from teardrop.mcp_gateway import _ANON_FREE_TOOLS
+    from teardrop.mcp_gateway._payments import _ANON_FREE_TOOLS
     from tools import registry
 
     return sorted(
@@ -191,7 +191,7 @@ def _tools_call(tool_name: str, arguments: dict[str, Any], req_id: int) -> dict[
 
 def _declares_output(tool_name: str) -> bool:
     """Whether the gateway should declare Bazaar output for this tool (mirrors teardrop.mcp_gateway)."""
-    from teardrop.mcp_gateway import _bazaar_output
+    from teardrop.mcp_gateway._bazaar import _bazaar_output
     from tools import registry
 
     tool = registry.get(tool_name)

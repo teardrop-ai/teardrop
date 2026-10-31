@@ -269,7 +269,8 @@ async def test_non_jsonrpc_probe_with_bearer_is_not_a_payment_challenge(x402_gat
 
 @pytest.mark.asyncio
 async def test_bazaar_example_call_is_a_paid_402(x402_gateway_env, monkeypatch):
-    from teardrop.mcp_gateway import _ANON_FREE_TOOLS, _MCP_BAZAAR_INPUT_EXAMPLE
+    from teardrop.mcp_gateway._bazaar import _MCP_BAZAAR_INPUT_EXAMPLE
+    from teardrop.mcp_gateway._payments import _ANON_FREE_TOOLS
 
     _patch_billing(monkeypatch, tool_cost=2_000)
 
@@ -284,7 +285,7 @@ def _assert_full_service_metadata(resource: dict) -> None:
     from x402.schemas.payments import ResourceInfo
 
     from teardrop.bazaar_service import SERVICE_TAGS
-    from teardrop.mcp_gateway import _BAZAAR_DESCRIPTION_MAX_CHARS
+    from teardrop.mcp_gateway._bazaar import _BAZAAR_DESCRIPTION_MAX_CHARS
 
     # Facilitators soft-drop invalid fields, so every declared field must survive the SDK sanitizer.
     kept = _sanitize_resource_service_metadata(resource)
@@ -310,7 +311,7 @@ async def test_payment_probe_resource_carries_bazaar_service_metadata(x402_gatew
 
 @pytest.mark.asyncio
 async def test_tool_challenge_resource_description_is_per_tool(x402_gateway_env, monkeypatch):
-    from teardrop.mcp_gateway import _BAZAAR_DESCRIPTION_MAX_CHARS, _MCP_SERVICE_DESCRIPTION
+    from teardrop.mcp_gateway._bazaar import _BAZAAR_DESCRIPTION_MAX_CHARS, _MCP_SERVICE_DESCRIPTION
 
     mocks = _patch_billing(monkeypatch, tool_cost=2_000)
     descriptions = {}

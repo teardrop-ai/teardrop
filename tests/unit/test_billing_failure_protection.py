@@ -16,12 +16,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from billing import BillingResult
-from teardrop.mcp_gateway import (
-    MCPGatewayMiddleware,
-    _anonymous_failure_budget,
-    _payer_failure_budget,
-    _record_unbilled_failure,
-)
+from teardrop.mcp_gateway import MCPGatewayMiddleware
+from teardrop.mcp_gateway._abuse import _anonymous_failure_budget, _payer_failure_budget, _record_unbilled_failure
 
 
 @pytest.mark.asyncio
@@ -194,7 +190,7 @@ async def test_settle_billing_x402_success_records_earnings():
         ) as settle_mock,
         patch("marketplace.get_marketplace_tool_by_name", new=AsyncMock(return_value={"org_id": "author-org"})),
         patch("marketplace.record_tool_call_earnings", new=AsyncMock()),
-        patch("teardrop.mcp_gateway.asyncio.create_task") as create_task_mock,
+        patch("teardrop.mcp_gateway._settlement.asyncio.create_task") as create_task_mock,
         patch.object(gateway, "_record_mcp_outcome") as record_mock,
     ):
         result = await gateway._settle_billing(request, pending, response, execution_failed=False)
@@ -290,7 +286,7 @@ async def test_billing_gate_x402_returns_pending_tuple():
     settings.x402_payer_daily_spend_limit_usdc = 5_000_000
 
     with (
-        patch("teardrop.mcp_gateway.get_settings", return_value=settings),
+        patch("teardrop.mcp_gateway._payment_gate.get_settings", return_value=settings),
         patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={})),
         patch("billing.get_current_pricing", new=AsyncMock(return_value=None)),
         patch("billing.resolve_tool_cost", new=AsyncMock(return_value=250)),
@@ -330,7 +326,7 @@ async def _run_credit_gate(name: str, *, row, meta=None, cost=500, org_id="org-1
     settings = MagicMock(mcp_billing_enabled=True, onboarding_credit_enabled=False, marketplace_enabled=True)
     verify = AsyncMock(return_value=BillingResult(verified=True))
     with (
-        patch("teardrop.mcp_gateway.get_settings", return_value=settings),
+        patch("teardrop.mcp_gateway._payment_gate.get_settings", return_value=settings),
         patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={})),
         patch("billing.get_current_pricing", new=AsyncMock(return_value=None)),
         patch("billing.resolve_tool_cost", new=AsyncMock(return_value=cost)),
@@ -392,7 +388,7 @@ async def test_billing_gate_x402_rejects_payer_over_daily_cap():
     settings.x402_payer_daily_spend_limit_usdc = 5_000_000
 
     with (
-        patch("teardrop.mcp_gateway.get_settings", return_value=settings),
+        patch("teardrop.mcp_gateway._payment_gate.get_settings", return_value=settings),
         patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={})),
         patch("billing.get_current_pricing", new=AsyncMock(return_value=None)),
         patch("billing.resolve_tool_cost", new=AsyncMock(return_value=500)),
@@ -416,7 +412,7 @@ async def test_billing_gate_x402_rejects_missing_verified_payer():
     settings = MagicMock(mcp_billing_enabled=True, marketplace_enabled=False)
 
     with (
-        patch("teardrop.mcp_gateway.get_settings", return_value=settings),
+        patch("teardrop.mcp_gateway._payment_gate.get_settings", return_value=settings),
         patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={})),
         patch("billing.get_current_pricing", new=AsyncMock(return_value=None)),
         patch("billing.resolve_tool_cost", new=AsyncMock(return_value=500)),
@@ -464,7 +460,7 @@ async def test_billing_gate_mpp_skips_post_payment_refusals():
     settings.x402_payer_daily_spend_limit_usdc = 5_000_000
 
     with (
-        patch("teardrop.mcp_gateway.get_settings", return_value=settings),
+        patch("teardrop.mcp_gateway._payment_gate.get_settings", return_value=settings),
         patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={})),
         patch("billing.get_current_pricing", new=AsyncMock(return_value=None)),
         patch("billing.resolve_tool_cost", new=AsyncMock(return_value=500)),
@@ -492,7 +488,7 @@ async def test_billing_gate_credit_path_still_verifies():
     settings.marketplace_enabled = False
 
     with (
-        patch("teardrop.mcp_gateway.get_settings", return_value=settings),
+        patch("teardrop.mcp_gateway._payment_gate.get_settings", return_value=settings),
         patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={})),
         patch("billing.get_current_pricing", new=AsyncMock(return_value=None)),
         patch("billing.resolve_tool_cost", new=AsyncMock(return_value=100)),
@@ -712,7 +708,7 @@ def _clear_failure_budget():
 @pytest.mark.asyncio
 async def test_anonymous_failure_budget_clear_below_limit():
     request = MagicMock()
-    with patch("teardrop.mcp_gateway.client_ip_from_request", return_value="203.0.113.7"):
+    with patch("teardrop.mcp_gateway._abuse.client_ip_from_request", return_value="203.0.113.7"):
         assert await _anonymous_failure_budget(request, 1) is None
 
 
@@ -720,7 +716,7 @@ async def test_anonymous_failure_budget_clear_below_limit():
 async def test_anonymous_failure_budget_locks_after_three_failures():
     request = MagicMock()
     request.state = MagicMock(spec=[])
-    with patch("teardrop.mcp_gateway.client_ip_from_request", return_value="203.0.113.7"):
+    with patch("teardrop.mcp_gateway._abuse.client_ip_from_request", return_value="203.0.113.7"):
         for _ in range(3):
             await _record_unbilled_failure(request)
         limited = await _anonymous_failure_budget(request, 1)
@@ -736,10 +732,10 @@ async def test_payer_failure_budget_locks_independent_of_ip():
     request = MagicMock()
     request.state.x402_billing = SimpleNamespace(payer="0xDEAD")
     ips = iter(["1.1.1.1", "2.2.2.2", "3.3.3.3"])
-    with patch("teardrop.mcp_gateway.client_ip_from_request", side_effect=lambda *a, **k: next(ips)):
+    with patch("teardrop.mcp_gateway._abuse.client_ip_from_request", side_effect=lambda *a, **k: next(ips)):
         for _ in range(3):
             await _record_unbilled_failure(request)
-    with patch("teardrop.mcp_gateway.client_ip_from_request", return_value="4.4.4.4"):
+    with patch("teardrop.mcp_gateway._abuse.client_ip_from_request", return_value="4.4.4.4"):
         assert await _anonymous_failure_budget(request, 1) is None
 
     limited = await _payer_failure_budget("0xdead", 1)
@@ -751,7 +747,7 @@ async def test_payer_failure_budget_locks_independent_of_ip():
 @pytest.mark.asyncio
 async def test_record_unbilled_failure_never_raises():
     request = MagicMock()
-    with patch("teardrop.mcp_gateway.client_ip_from_request", side_effect=RuntimeError("boom")):
+    with patch("teardrop.mcp_gateway._abuse.client_ip_from_request", side_effect=RuntimeError("boom")):
         await _record_unbilled_failure(request)  # must not raise
 
 
@@ -763,7 +759,7 @@ async def test_settle_billing_failed_execution_records_failure():
     response = MagicMock()
     pending = ("org-1", 100, "test_tool", "req-1")
 
-    with patch("teardrop.mcp_gateway._record_unbilled_failure", new_callable=AsyncMock) as count_mock:
+    with patch("teardrop.mcp_gateway._settlement._record_unbilled_failure", new_callable=AsyncMock) as count_mock:
         result = await gateway._settle_billing(request, pending, response, execution_failed=True)
 
     count_mock.assert_awaited_once_with(request)
@@ -788,7 +784,7 @@ async def test_settle_billing_x402_rejected_records_failure(_stub_402_body):
         ),
         patch("billing.settlement.enqueue_failed_settlement", new_callable=AsyncMock),
         patch.object(gateway, "_record_mcp_outcome"),
-        patch("teardrop.mcp_gateway._record_unbilled_failure", new_callable=AsyncMock) as count_mock,
+        patch("teardrop.mcp_gateway._settlement._record_unbilled_failure", new_callable=AsyncMock) as count_mock,
     ):
         result = await gateway._settle_billing(request, pending, response, execution_failed=False)
 

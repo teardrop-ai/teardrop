@@ -30,7 +30,7 @@ def _flat_x402_pricing(monkeypatch):
 def test_mcp_bazaar_extension_has_valid_flat_jsonrpc_schema():
     from x402.extensions.bazaar import validate_discovery_extension
 
-    from teardrop.mcp_gateway import _mcp_402_extensions
+    from teardrop.mcp_gateway._bazaar import _mcp_402_extensions
 
     bazaar = _mcp_402_extensions()["bazaar"]
     body_schema = bazaar["schema"]["properties"]["input"]["properties"]["body"]
@@ -49,7 +49,7 @@ def test_mcp_bazaar_extension_declares_called_mcp_tool(tool_name):
     from x402.extensions.bazaar import validate_discovery_extension
     from x402.extensions.bazaar.facilitator import validate_discovery_extension_spec
 
-    from teardrop.mcp_gateway import _mcp_402_extensions
+    from teardrop.mcp_gateway._bazaar import _mcp_402_extensions
 
     bazaar = _mcp_402_extensions(tool_name)["bazaar"]
     mcp_input = bazaar["info"]["input"]
@@ -65,7 +65,7 @@ def test_mcp_bazaar_extension_declares_called_mcp_tool(tool_name):
 
 
 def test_mcp_bazaar_extension_falls_back_for_unknown_tool():
-    from teardrop.mcp_gateway import _mcp_402_extensions
+    from teardrop.mcp_gateway._bazaar import _mcp_402_extensions
 
     assert _mcp_402_extensions("not_a_registered_tool")["bazaar"]["info"]["input"]["type"] == "http"
 
@@ -220,14 +220,14 @@ def _tools_call(**params) -> dict:
 def test_mcp_payment_meta_keys_match_x402_sdk():
     from x402.mcp.types import MCP_PAYMENT_META_KEY, MCP_PAYMENT_RESPONSE_META_KEY
 
-    from teardrop import mcp_gateway
+    from teardrop.mcp_gateway import _payments
 
-    assert mcp_gateway._MCP_PAYMENT_META_KEY == MCP_PAYMENT_META_KEY
-    assert mcp_gateway._MCP_PAYMENT_RESPONSE_META_KEY == MCP_PAYMENT_RESPONSE_META_KEY
+    assert _payments._MCP_PAYMENT_META_KEY == MCP_PAYMENT_META_KEY
+    assert _payments._MCP_PAYMENT_RESPONSE_META_KEY == MCP_PAYMENT_RESPONSE_META_KEY
 
 
 def test_meta_payment_header_is_canonical():
-    from teardrop.mcp_gateway import _meta_payment_header
+    from teardrop.mcp_gateway._payments import _meta_payment_header
 
     as_dict = _tools_call(_meta={"x402/payment": {"b": 1, "a": {"y": 2, "x": 1}}})
     as_json = _tools_call(_meta={"x402/payment": json.dumps({"a": {"x": 1, "y": 2}, "b": 1}, indent=2)})
@@ -370,7 +370,7 @@ async def test_settle_billing_attaches_receipt_for_meta_payment(monkeypatch):
     request.state.mcp_x402_payment = "encoded-meta-payment"
     monkeypatch.setattr("billing.settle_payment", AsyncMock(return_value=settled))
     monkeypatch.setattr(gateway, "_record_mcp_outcome", AsyncMock(return_value="charge-1"))
-    monkeypatch.setattr("teardrop.mcp_gateway.asyncio.create_task", lambda coro: coro.close())
+    monkeypatch.setattr("teardrop.mcp_gateway._settlement.asyncio.create_task", lambda coro: coro.close())
 
     result = await gateway._settle_billing(request, (None, 10000, "calculate", 7), response)
 
@@ -687,7 +687,7 @@ async def test_anonymous_tools_call_blocked_after_failure_budget(monkeypatch):
     from teardrop.mcp_gateway import MCPGatewayMiddleware
     from tools.mcp_server import build_mcp_app, create_mcp_server
 
-    monkeypatch.setattr("teardrop.mcp_gateway.client_ip_from_request", lambda *a, **k: "198.51.100.9")
+    monkeypatch.setattr("teardrop.mcp_gateway._abuse.client_ip_from_request", lambda *a, **k: "198.51.100.9")
     mcp = create_mcp_server()
     app = FastAPI(lifespan=lambda _: mcp.session_manager.run())
     app.add_middleware(MCPGatewayMiddleware)
@@ -727,7 +727,7 @@ async def test_empty_bearer_header_still_enforces_failure_budget(test_settings, 
     test_settings.mcp_auth_enabled = False
     test_settings.mcp_billing_enabled = False
     test_settings.mcp_x402_enabled = False
-    monkeypatch.setattr("teardrop.mcp_gateway.client_ip_from_request", lambda *a, **k: "198.51.100.11")
+    monkeypatch.setattr("teardrop.mcp_gateway._abuse.client_ip_from_request", lambda *a, **k: "198.51.100.11")
     mcp = create_mcp_server()
     app = FastAPI(lifespan=lambda _: mcp.session_manager.run())
     app.add_middleware(MCPGatewayMiddleware)
@@ -772,7 +772,7 @@ async def test_anonymous_free_tool_failure_counts_toward_budget(test_settings, m
     test_settings.mcp_auth_enabled = False
     test_settings.mcp_billing_enabled = False
     test_settings.mcp_x402_enabled = False
-    monkeypatch.setattr("teardrop.mcp_gateway.client_ip_from_request", lambda *a, **k: "198.51.100.12")
+    monkeypatch.setattr("teardrop.mcp_gateway._abuse.client_ip_from_request", lambda *a, **k: "198.51.100.12")
     mcp = create_mcp_server()
     app = FastAPI(lifespan=lambda _: mcp.session_manager.run())
     app.add_middleware(MCPGatewayMiddleware)
@@ -815,7 +815,7 @@ async def test_credit_settle_path_failure_counts_budget_exactly_once(test_settin
     test_settings.mcp_billing_enabled = True
     test_settings.mcp_x402_enabled = False
     test_settings.mcp_auth_audience = ""
-    monkeypatch.setattr("teardrop.mcp_gateway.client_ip_from_request", lambda *a, **k: "198.51.100.13")
+    monkeypatch.setattr("teardrop.mcp_gateway._abuse.client_ip_from_request", lambda *a, **k: "198.51.100.13")
     monkeypatch.setattr("teardrop.rate_limit._check_rate_limit", AsyncMock(return_value=(True, 59, 0)))
     monkeypatch.setattr("billing.get_tool_pricing_overrides", AsyncMock(return_value={}))
     monkeypatch.setattr("billing.get_current_pricing", AsyncMock(return_value=None))
@@ -856,7 +856,7 @@ async def test_credit_settle_path_failure_counts_budget_exactly_once(test_settin
 
 @pytest.mark.parametrize("tool_name", ["get_wallet_positions", "get_dex_quote"])
 def test_bazaar_tool_description_fits_cdp_limit(tool_name):
-    from teardrop.mcp_gateway import _mcp_402_extensions
+    from teardrop.mcp_gateway._bazaar import _mcp_402_extensions
     from tools import registry
 
     assert len(registry.get(tool_name).description) > 500

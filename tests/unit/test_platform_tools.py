@@ -905,7 +905,7 @@ class TestMCPBillingGateQualifiedMarketplaceTools:
         from teardrop.mcp_gateway import MCPGatewayMiddleware
 
         with (
-            patch("teardrop.mcp_gateway.get_settings", return_value=MagicMock(marketplace_enabled=True)),
+            patch("teardrop.mcp_gateway._payment_gate.get_settings", return_value=MagicMock(marketplace_enabled=True)),
             patch("billing.get_tool_pricing_overrides", new_callable=AsyncMock, return_value={}),
             patch("billing.get_current_pricing", new_callable=AsyncMock, return_value=MagicMock(tool_call_cost=1000)),
             patch("marketplace.get_org_tool_price_by_qualified_name", new_callable=AsyncMock, return_value=5000),
@@ -916,7 +916,7 @@ class TestMCPBillingGateQualifiedMarketplaceTools:
         from teardrop.mcp_gateway import MCPGatewayMiddleware
 
         with (
-            patch("teardrop.mcp_gateway.get_settings", return_value=MagicMock(marketplace_enabled=True)),
+            patch("teardrop.mcp_gateway._payment_gate.get_settings", return_value=MagicMock(marketplace_enabled=True)),
             patch("billing.get_tool_pricing_overrides", new_callable=AsyncMock, return_value={"weather": 9000}),
             patch("billing.get_current_pricing", new_callable=AsyncMock, return_value=MagicMock(tool_call_cost=1000)),
             patch("marketplace.get_org_tool_price_by_qualified_name", new_callable=AsyncMock, return_value=5000),
