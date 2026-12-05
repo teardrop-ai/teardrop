@@ -1,0 +1,6 @@
+# Sample wallet list — replace with your own via DEBANK_LEDGER_WALLETS.
+# One EVM address per line; comments and blank lines are fine.
+# Poll refuses to run against this sample so no billable API calls are made.
+
+# vitalik.eth
+0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045

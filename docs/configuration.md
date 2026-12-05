@@ -173,13 +173,6 @@ Lowest effort is not necessarily thinking-off, and it does not reserve a fixed v
 | `VOR_ANCHOR_INTERVAL_SECONDS` | Commitment anchor cadence (default: `3600`, range `300`–`86400`); submissions need a target horizon of at least twice this value |
 | `VOR_ANCHOR_CDP_ACCOUNT` | CDP account that sends 0-value anchor transactions on the `CDP_NETWORK` chain (default: `td-vor-anchor`). Fund it with a small Base ETH balance for gas |
 | `RATE_LIMIT_VOR_SUBMIT_RPM` | Per-organization external prediction submissions per minute (default: `60`) |
-| `X_BROADCAST_ENABLED` | Enable automated publishing of completed scheduled runs to X (Twitter) (default: `false`) |
-| `X_BROADCAST_ORG_ID` | Operator organization ID authorized to configure X broadcast schedules (required when enabled; other orgs are rejected) |
-| `X_API_KEY` | X API consumer key / API key for OAuth 1.0a authentication (optional) |
-| `X_API_SECRET` | X API consumer secret / API secret for OAuth 1.0a authentication (optional) |
-| `X_ACCESS_TOKEN` | X user access token for OAuth 1.0a authentication (optional) |
-| `X_ACCESS_TOKEN_SECRET` | X user access token secret for OAuth 1.0a authentication (optional) |
-| `X_BROADCAST_MAX_CHARS` | Maximum characters permitted in an X broadcast post (default: `280`) |
 | `SENTRY_DSN` | Sentry error tracking DSN (optional; leave empty to disable) |
 
 Event-trigger admission uses a short cluster-global Postgres advisory lock so global and per-org limits remain exact. The default concurrency is intentionally small; benchmark and redesign admission counters before raising the global limit above roughly 50.

@@ -177,6 +177,11 @@ async def get_wallet_history(
     return await _get_cached_json("user/all_history_list", "all_history_list", params=params)
 
 
+async def get_wallet_tokens(wallet_address: str) -> DebankEndpointSnapshot:
+    """Return the cached DeBank all-chain token balances for one wallet."""
+    return await _get_cached_json("user/token", "user_token", params={"id": wallet_address})
+
+
 async def get_wallet_positions(
     wallet_address: str,
     *,

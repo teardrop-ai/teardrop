@@ -1549,8 +1549,7 @@
             "default": "json",
             "enum": [
               "json",
-              "text",
-              "x"
+              "text"
             ],
             "title": "Callback Format",
             "type": "string"
@@ -6601,8 +6600,7 @@
             "default": "json",
             "enum": [
               "json",
-              "text",
-              "x"
+              "text"
             ],
             "title": "Callback Format",
             "type": "string"
@@ -8289,8 +8287,7 @@
               {
                 "enum": [
                   "json",
-                  "text",
-                  "x"
+                  "text"
                 ],
                 "type": "string"
               },
