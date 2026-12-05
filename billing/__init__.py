@@ -560,10 +560,9 @@ async def resolve_tool_cost(
     tool_name: str,
     overrides: dict[str, int],
     default_cost: int,
-    marketplace_enabled: bool,
 ) -> int:
-    """Resolve a tool's per-call cost using precedence: override -> marketplace price -> default."""
-    return await _call_async(_RESOLVE_TOOL_COST_ORIG, tool_name, overrides, default_cost, marketplace_enabled)
+    """Resolve a tool's per-call cost using precedence: override -> platform price -> default."""
+    return await _call_async(_RESOLVE_TOOL_COST_ORIG, tool_name, overrides, default_cost)
 
 
 async def calculate_run_cost_usdc(usage_data: dict, provider: str = "", model: str = "") -> int:
@@ -763,9 +762,8 @@ async def enqueue_failed_settlement(
     payment_payload: str | None = None,
     principal_id: str | None = None,
     charge_id: str = "",
-    earnings_allocations: list[dict] | None = None,
 ) -> None:
-    """Queue a failed settlement for later retry, preserving rail, atomic amount, and author earnings."""
+    """Queue a failed settlement for later retry, preserving rail and atomic amount."""
     await _call_async(
         _ENQUEUE_FAILED_SETTLEMENT_ORIG,
         usage_event_id,
@@ -776,7 +774,6 @@ async def enqueue_failed_settlement(
         payment_payload,
         principal_id=principal_id,
         charge_id=charge_id,
-        earnings_allocations=earnings_allocations,
     )
 
 

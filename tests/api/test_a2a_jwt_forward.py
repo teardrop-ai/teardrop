@@ -6,7 +6,7 @@
 An allowlist entry exposes a URL to the agent's delegate_to_agent tool, and
 ``jwt_forward=True`` additionally replays the caller's JWT to that external
 agent (a credential-exfiltration vector). Org admins may add any URL; other
-members may add only marketplace-registered agents, forced to x402-only
+members may add only registry-listed agents, forced to x402-only
 payment, no JWT forwarding, and a bounded cap.
 """
 

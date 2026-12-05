@@ -27,7 +27,6 @@ from billing import (
     update_org_spending_config,
     upsert_tool_pricing_override,
 )
-from marketplace import get_marketplace_tool_by_name
 from teardrop.config import get_settings
 from teardrop.dependencies import require_admin
 from teardrop.rate_limit import _enforce_rate_limit
@@ -58,7 +57,7 @@ async def admin_upsert_tool_pricing(
 ) -> JSONResponse:
     """Set or update the per-call cost for a specific tool (admin only).
 
-    Accepts built-in tool names or qualified marketplace names (e.g. 'acme/weather').
+    Accepts registered (built-in) tool names.
     """
     await _enforce_rate_limit(
         f"admin:{_admin.get('sub', 'unknown')}",
@@ -66,18 +65,11 @@ async def admin_upsert_tool_pricing(
         detail="Rate limit exceeded for admin operations.",
     )
     known_names = {t.name for t in registry.list_latest(include_deprecated=True)}
-    tool_valid = body.tool_name in known_names
 
-    # Also accept qualified marketplace tool names
-    if not tool_valid and "/" in body.tool_name:
-        slug, tname = body.tool_name.split("/", 1)
-        mp_tool = await get_marketplace_tool_by_name(tname, slug)
-        tool_valid = mp_tool is not None
-
-    if not tool_valid:
+    if body.tool_name not in known_names:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unknown tool name: {body.tool_name!r}. Must be a registered tool or qualified marketplace name.",
+            detail=f"Unknown tool name: {body.tool_name!r}. Must be a registered tool.",
         )
     await upsert_tool_pricing_override(body.tool_name, body.cost_usdc, body.description)
     return JSONResponse(

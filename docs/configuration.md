@@ -13,7 +13,7 @@ Org `model_reasoning_effort["provider:model"]` overrides org-wide `reasoning_eff
 | Provider | Translation and limits |
 |----------|------------------------|
 | Google | Known model IDs use documented `thinking_level` capabilities. `none` requests the lowest supported level; unsupported intermediate levels round up to the next supported level. On `gemini-3.8-flash`, `gemini-4-argon`, and `gemini-3.1-pro-preview`, `none` and `minimal` become `low`, not unsupported `minimal`. |
-| Google Gemini 2.5 | Uses `thinking_budget`, never `thinking_level`. `none` becomes `0` on `gemini-2.5-flash` and `gemini-2.5-flash-lite`, or `128` on `gemini-2.5-pro` (thinking cannot be disabled). Other effort labels retain defaults because Google documents no exact level-to-budget conversion. |
+| Google Gemini 2.5 | Uses `thinking_budget`, never `thinking_level`. `none` becomes `0` on `gemini-2.5-flash-lite` or `128` on `gemini-2.5-pro` (thinking cannot be disabled). On `gemini-2.5-flash` nothing is sent: Google serves it as `gemini-3.5-flash-lite`, which rejects a budget of `0` and already defaults to minimal thinking. Other effort labels retain defaults because Google documents no exact level-to-budget conversion. |
 | OpenRouter | Receives its native `reasoning.effort` object. Individual models still constrain supported efforts; mandatory-thinking models can reject `none`. This is not a guarantee that every effort works on every routed model. |
 | Native OpenAI / Anthropic BYOK | The generic effort hint is not sent. Existing provider defaults remain in effect; OpenRouter's reasoning object and Google's thinking parameters are not forwarded. |
 
@@ -46,7 +46,7 @@ Lowest effort is not necessarily thinking-off, and it does not reserve a fixed v
 | `AGENT_SINGLE_TOOL_TIMEOUT_SECONDS` | Per-tool deadline in seconds (default: `30`). Slow tools are converted into timeout tool messages so synthesis proceeds with partial data. |
 | `AGENT_MAX_TOOL_RESULT_CHARS` | Maximum characters retained in each planner-visible tool message before bounded truncation (default: `8000`). Structured tool facts are summarized into planner slots before truncation. |
 | `AGENT_MAX_CONCURRENT_RUNS` | Maximum active agent runs admitted per application process (default: `16`). Saturated HTTP requests receive `503`; non-streaming callers receive a retryable capacity error. |
-| `AGENT_POST_RUN_TELEMETRY_MAX_TASKS` | Maximum active best-effort tool-event and memory-extraction tasks per process (default: `32`). Excess telemetry is dropped; financial settlement and marketplace earnings are never routed through this limit. |
+| `AGENT_POST_RUN_TELEMETRY_MAX_TASKS` | Maximum active best-effort tool-event and memory-extraction tasks per process (default: `32`). Excess telemetry is dropped; financial settlement is never routed through this limit. |
 | `ANTHROPIC_API_KEY` | Optional API key for Anthropic-based evaluation tooling; agent inference uses the org-owned key submitted through `/llm-config`. |
 | `OPENAI_API_KEY` | Required if `AGENT_PROVIDER=openai` |
 | `GOOGLE_API_KEY` | Required if `AGENT_PROVIDER=google` |
@@ -82,32 +82,24 @@ Lowest effort is not necessarily thinking-off, and it does not reserve a fixed v
 | `SIWE_DOMAIN` | Your public domain (e.g. `api.teardrop.dev`) |
 | `CORS_ORIGINS` | Comma-separated allowed origins |
 | `AGENT_WALLET_ENABLED` | `true` to enable per-org CDP-backed wallets |
-| `CDP_API_KEY_ID` | Coinbase Developer Platform API key ID (agent wallets, withdrawals, VOR anchoring, and the CDP x402 facilitator) |
+| `CDP_API_KEY_ID` | Coinbase Developer Platform API key ID (agent wallets, VOR anchoring, and the CDP x402 facilitator) |
 | `CDP_API_KEY_SECRET` | CDP API key secret (Ed25519 / ECDSA) |
 | `CDP_WALLET_SECRET` | CDP wallet secret (decrypts TEE-stored keys) |
 | `CDP_NETWORK` | CDP network: `base-sepolia` (testnet) or `base` (mainnet) |
 | `AGENT_WALLET_MAX_BALANCE_USDC` | Max USDC per agent wallet (default: 100000000 = $100) |
-| `MARKETPLACE_ENABLED` | `true` to activate the tool marketplace catalog and platform tool billing in the MCP gateway |
-| `MARKETPLACE_SETTLEMENT_CDP_ACCOUNT` | CDP account name for settlement transfers (default: `td-marketplace`) |
-| `MARKETPLACE_SETTLEMENT_CHAIN_ID` | Chain for USDC sweeps: `8453` = Base mainnet (production), `84532` = Base Sepolia (testnet). Must match `CDP_NETWORK`. |
-| `MARKETPLACE_TX_CONFIRM_TIMEOUT_SECONDS` | Seconds to wait for on-chain tx receipt after CDP transfer (default: `90`). Base mainnet can experience 60–90s delays under congestion. |
-| `MARKETPLACE_AUTO_SWEEP_ENABLED` | `true` to auto-sweep org earnings on a schedule |
-| `MARKETPLACE_SWEEP_INTERVAL_SECONDS` | Sweep cadence in seconds (default: `86400` = 1 day) |
-| `REPUTATION_ROLLUP_ENABLED` | `true` to enable periodic recomputation of reputation metrics from tool call event logs (default: `false`) |
-| `REPUTATION_ROLLUP_INTERVAL_SECONDS` | Interval in seconds between reputation rollup passes (default: `3600` = 1 hour) |
-| `MARKETPLACE_CATALOG_URL` | Public URL of the marketplace catalog used in tool-deactivation emails (optional) |
-| `TOOL_BREAKER_ENABLED` | `true` to auto-deactivate marketplace tools whose webhooks repeatedly fail (default: `true`) |
+| `USDC_TX_CONFIRM_TIMEOUT_SECONDS` | Seconds to wait for on-chain tx receipt after a USDC transfer (default: `90`). Base mainnet can experience 60–90s delays under congestion. |
+| `TOOL_BREAKER_ENABLED` | `true` to auto-deactivate webhook tools that repeatedly fail (default: `true`) |
 | `TOOL_BREAKER_THRESHOLD` | Consecutive failures within the window that trip the breaker (default: `5`) |
 | `TOOL_BREAKER_WINDOW_SECONDS` | Sliding-window duration in seconds for failure counting (default: `600`) |
 | `TOOL_BREAKER_VOLUME_THRESHOLD` | Minimum total tool calls required during the window to trip the breaker. |
-| `TOOL_CALL_EVENT_LOGGING_ENABLED` | `true` to persist per-tool-call telemetry (latency, success, error classes, param hashes) for future ML modeling and reputation rolls (default: `true`) |
+| `TOOL_CALL_EVENT_LOGGING_ENABLED` | `true` to persist per-tool-call telemetry (latency, success, error classes, param hashes) for future ML modeling (default: `true`) |
 | `BYOK_TIER_PRICING_ENABLED` | `true` to use per-token orchestration pricing for BYOK orgs (seeded by migration 041). When `false`, uses legacy flat `byok_platform_fee_usdc`. Default: `false` for backward compatibility. |
 | `OPENROUTER_API_KEY` | Required if `AGENT_PROVIDER=openrouter` |
 | `COINGECKO_API_KEY` | CoinGecko API key for live price data (optional; rate-limited without key) |
 | `DEBANK_API_KEY` | DeBank Cloud API key for DeBank-backed wallet tools (`get_wallet_positions`, `get_wallet_approvals`, and `get_wallet_history`) (optional; tools return a configuration error when unset) |
 | `TAVILY_API_KEY` | Tavily API key for the `web_search` tool (optional; web search disabled without it) |
 | `ETHEREUM_RPC_URL` | Ethereum mainnet JSON-RPC URL (required by Ethereum-based tools) |
-| `BASE_RPC_URL` | Base L2 JSON-RPC URL (required by Base-based tools and marketplace auto-sweep). Public verified-outcome tasks read historical state at finalized blocks, so this endpoint must be archive-capable when `VOR_ENABLED` and `LABELING_ENABLED` are set |
+| `BASE_RPC_URL` | Base L2 JSON-RPC URL (required by Base-based tools). Public verified-outcome tasks read historical state at finalized blocks, so this endpoint must be archive-capable when `VOR_ENABLED` and `LABELING_ENABLED` are set |
 | `LANGSMITH_TRACING` | Enable LangSmith tracing (default: `false`) |
 | `LANGSMITH_API_KEY` | LangSmith API key for tracing |
 | `LANGSMITH_PROJECT` | LangSmith project name (default: `teardrop`) |
@@ -120,14 +112,13 @@ Lowest effort is not necessarily thinking-off, and it does not reserve a fixed v
 | `RESEND_API_KEY` | Resend API key for sending verification / invite emails |
 | `RESEND_FROM_EMAIL` | Sender address for transactional emails (e.g. `noreply@yourdomain.com`) |
 | `APP_BASE_URL` | Public URL of this deployment (used in email links, e.g. `https://api.teardrop.dev`) |
-| `MARKETPLACE_DEFAULT_REVENUE_SHARE_BPS` | Author revenue share in basis points (default: `7000` = 70% to author, 30% to platform). Hard-coded split; per-author overrides are not supported. |
 | `MCP_AUTH_ENABLED` | `true` to require authentication on the `/tools/mcp` MCP gateway |
 | `MCP_AUTH_AUDIENCE` | Audience that `aud`-scoped JWTs must name to use the MCP gateway; standard unscoped Teardrop tokens are accepted (default: `teardrop-mcp`, empty disables the check) |
 | `MCP_BILLING_ENABLED` | `true` to enable credit billing for MCP tool calls |
 | `MCP_X402_ENABLED` | `true` to accept x402 payments on the MCP gateway |
 | `MEMORY_ENABLED` | Enable persistent agent memory (default: `true`). Auto-disabled if `OPENAI_API_KEY` is unset. |
 | `MEMORY_ISOLATED_ORG_IDS` | JSON list of org IDs whose runs never recall or store org memories, e.g. benchmark orgs (default: `[]`). Run-decision telemetry is still recorded. |
-| `EVAL_ORG_IDS` | JSON list of benchmark org IDs (default: `[]`). Their `/agent/run` telemetry is tagged `source='eval'`, excluded from `/models/benchmarks`, marketplace reputation and cache prewarm, and memory-isolated. Billing is unchanged. Requires migration 128. |
+| `EVAL_ORG_IDS` | JSON list of benchmark org IDs (default: `[]`). Their `/agent/run` telemetry is tagged `source='eval'`, excluded from `/models/benchmarks`, and memory-isolated. Billing is unchanged. Requires migration 128. |
 | `RETENTION_SWEEP_ENABLED` | Enable periodic deletion of disposable operational data (default: `true`) |
 | `RETENTION_SWEEP_INTERVAL_SECONDS` | Retention worker cadence in seconds (default: `3600`) |
 | `RETENTION_SWEEP_BATCH_SIZE` | Maximum rows or checkpoint threads deleted per batch (default: `500`, maximum: `5000`) |

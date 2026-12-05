@@ -57,9 +57,3 @@ def test_agent_route_symbols_keep_legacy_imports():
     for module, symbols in ((agent_tools, tool_symbols), (agent_decisions, decision_symbols)):
         for symbol in symbols:
             assert getattr(legacy_agent, symbol) is getattr(module, symbol)
-
-
-def test_marketplace_facade_price_lookup_still_resolves():
-    from marketplace import get_platform_tool_price
-
-    assert callable(get_platform_tool_price)

@@ -133,23 +133,6 @@ def _validate_production_config(s: "Settings") -> None:
         "Get the secret from Stripe Dashboard → Workbench → Webhooks → Click to reveal.",
     )
 
-    # Marketplace requires billing to be enabled — without billing, tool calls are
-    # free but earnings are still recorded, creating uncollectable phantom entries.
-    _guard(
-        bool(s.marketplace_enabled and not s.billing_enabled),
-        "MARKETPLACE_ENABLED=true requires BILLING_ENABLED=true. "
-        "Without billing, callers are not charged but author earnings are recorded, "
-        "creating phantom ledger entries that can never be collected.",
-    )
-
-    # Marketplace requires the org tool encryption key for webhook auth decryption.
-    _guard(
-        bool(s.marketplace_enabled and not s.org_tool_encryption_key),
-        "MARKETPLACE_ENABLED=true requires ORG_TOOL_ENCRYPTION_KEY to be set. "
-        "Generate one with: "
-        'python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"',
-    )
-
     # LLM pool key coverage — warn per missing provider, hard-fail if all are absent
     # in production.  The pool router tolerates single-tier gaps but cannot function
     # with zero configured providers.
@@ -183,63 +166,15 @@ def _validate_production_config(s: "Settings") -> None:
         f" (missing: {', '.join(sorted(missing_providers))})" if missing_providers else "",
     )
 
-    # CDP / Marketplace production guards ────────────────────────────────────
-    # Guard 1: CDP credentials must be present when marketplace + agent wallets are both on.
-    _guard(
-        bool(s.marketplace_enabled and s.agent_wallet_enabled and not s.cdp_configured),
-        "MARKETPLACE_ENABLED=true + AGENT_WALLET_ENABLED=true requires all three "
-        "CDP credentials: CDP_API_KEY_ID, CDP_API_KEY_SECRET, CDP_WALLET_SECRET. "
-        "Withdrawals will fail for every request until these are set.",
-    )
-
-    # Guard 2: Testnet network must not be used in production.
-    if is_prod and s.marketplace_enabled and s.cdp_network == "base-sepolia":
-        raise RuntimeError(
-            "CDP_NETWORK is 'base-sepolia' (testnet) in a production deployment. Set CDP_NETWORK=base to use Base mainnet."
-        )
-
-    # Guard 3: Settlement chain ID must be Base mainnet in production.
-    if is_prod and s.marketplace_enabled and s.marketplace_settlement_chain_id == 84532:
-        raise RuntimeError(
-            "MARKETPLACE_SETTLEMENT_CHAIN_ID is 84532 (Base Sepolia testnet) in production. "
-            "Set MARKETPLACE_SETTLEMENT_CHAIN_ID=8453 for Base mainnet."
-        )
-
-    # Guard 4: Mismatched network name vs chain ID (silent config error).
-    _network_chain_pairs = {"base-sepolia": 84532, "base": 8453}
-    _expected_chain = _network_chain_pairs.get(s.cdp_network)
-    if s.marketplace_enabled and _expected_chain is not None and s.marketplace_settlement_chain_id != _expected_chain:
-        logger.warning(
-            "%s ⚠  CDP_NETWORK='%s' expects chain_id=%d but "
-            "MARKETPLACE_SETTLEMENT_CHAIN_ID=%d — network/chain mismatch may cause "
-            "withdrawals to be sent to the wrong chain",
-            prefix,
-            s.cdp_network,
-            _expected_chain,
-            s.marketplace_settlement_chain_id,
-        )
-
-    # Guard 5: Sweep enabled without a private RPC URL — public fallback RPCs are
-    # rate-limited and unreliable under load.  Warn but don't block startup.
-    if s.marketplace_auto_sweep_enabled and not s.base_rpc_url:
-        logger.warning(
-            "%s ⚠  MARKETPLACE_AUTO_SWEEP_ENABLED=true but BASE_RPC_URL is unset. "
-            "Transaction verification will use public RPC endpoints which may be "
-            "rate-limited under load. Set BASE_RPC_URL to a dedicated RPC provider.",
-            prefix,
-        )
-
     # Log CDP state so operators can confirm configuration at startup.
-    if s.agent_wallet_enabled or s.marketplace_enabled:
+    if s.agent_wallet_enabled:
         logger.info(
-            "%s   CDP: wallet_enabled=%s configured=%s network=%s settlement_account=%s settlement_chain=%d tx_timeout=%ds",
+            "%s   CDP: wallet_enabled=%s configured=%s network=%s tx_timeout=%ds",
             prefix,
             s.agent_wallet_enabled,
             s.cdp_configured,
             s.cdp_network,
-            s.marketplace_settlement_cdp_account,
-            s.marketplace_settlement_chain_id,
-            s.marketplace_tx_confirm_timeout_seconds,
+            s.usdc_tx_confirm_timeout_seconds,
         )
 
     # Log a concise summary so operators can see the active config at a glance.
@@ -380,12 +315,6 @@ from teardrop.routers.agent_tools import AgentToolItem, list_agent_tools  # noqa
 
 
 # ─── A2A Delegation – Org-scoped Agent Management (extracted to routers.org.a2a) ──
-
-
-# ─── MCP Marketplace + REST API (extracted to routers.marketplace) ──────────
-
-
-# ─── Marketplace Admin endpoints (extracted to routers.admin) ────────────────
 
 
 # ─── Entry point for `python -m teardrop.main` ───────────────────────────────────

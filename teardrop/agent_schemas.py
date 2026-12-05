@@ -19,8 +19,8 @@ from pydantic import BaseModel, Field, field_validator
 # API-facing qualified tool names carry a namespace prefix (``platform/`` for
 # built-in tools, ``org/`` for an org's own webhook tools). The internal
 # executor/binder keys are unprefixed, so exclusions must be normalised before
-# matching. Third-party marketplace tools keep their fully-qualified
-# ``{org_slug}/{tool_name}`` form and are intentionally left untouched.
+# matching. Any other qualified name (MCP ``{server}__{tool}`` keys and
+# ``{org_slug}/{tool_name}`` names) is intentionally left untouched.
 _TOOL_NAMESPACE_PREFIXES = ("platform/", "org/")
 
 

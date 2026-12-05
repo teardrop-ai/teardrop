@@ -130,131 +130,13 @@ def test_to_langchain_tools_returns_list():
     assert lc_tools[0].name == "test_tool"
 
 
-def test_dynamic_mcp_defs_include_reputation_in_description():
-    reg = ToolRegistry()
-    reg.register(_make_tool())
-    reputation = {
-        "platform/test_tool": {
-            "reputation_score": 0.9,
-            "success_rate": 0.98,
-            "sample_size": 150,
-            "average_latency_ms": 210,
-        }
-    }
-
-    definition = reg.to_mcp_tool_defs(reputation)[0]
-
-    assert "Observed quality: score=0.90, success=98.0%, sample_size=150, latency=210ms." in definition["description"]
-    assert reg.to_mcp_tool_defs()[0]["description"] == _make_tool().description
-
-
-def test_dynamic_mcp_defs_include_structured_reputation_meta():
-    reg = ToolRegistry()
-    reg.register(_make_tool())
-    reputation = {
-        "platform/test_tool": {
-            "reputation_score": 0.9,
-            "success_rate": 0.98,
-            "sample_size": 150,
-            "confidence": 0.71,
-            "freshness": 1.0,
-            "average_latency_ms": 210,
-            "unique_caller_count": 7,
-        }
-    }
-
-    definition = reg.to_mcp_tool_defs(reputation)[0]
-
-    assert definition["meta"] == {
-        "teardrop/reputation": {
-            "reputation_score": 0.9,
-            "success_rate": 0.98,
-            "sample_size": 150,
-            "confidence": 0.71,
-            "freshness": 1.0,
-            "average_latency_ms": 210,
-            "unique_caller_count": 7,
-        }
-    }
-
-
-def test_dynamic_mcp_defs_omit_meta_without_reputation():
+def test_dynamic_mcp_defs_meta_carries_price_only():
+    """Without prices the meta block is absent; with a price it is price-only."""
     reg = ToolRegistry()
     reg.register(_make_tool())
 
     assert reg.to_mcp_tool_defs()[0]["meta"] is None
-    assert reg.to_mcp_tool_defs({"platform/other": {"reputation_score": 1.0}})[0]["meta"] is None
-
-
-def test_dynamic_mcp_defs_meta_ignores_non_numeric_fields():
-    reg = ToolRegistry()
-    reg.register(_make_tool())
-    reputation = {
-        "platform/test_tool": {
-            "reputation_score": "not-a-number",
-            "success_rate": None,
-            "sample_size": "invalid",
-            "average_latency_ms": {},
-        }
-    }
-
-    assert reg.to_mcp_tool_defs(reputation)[0]["meta"] is None
-
-
-def test_dynamic_mcp_defs_suppress_all_zero_reputation():
-    """Unrated tools (all-zero COALESCE rows) must not advertise score=0.00."""
-    reg = ToolRegistry()
-    reg.register(_make_tool())
-    reputation = {
-        "platform/test_tool": {
-            "reputation_score": 0.0,
-            "success_rate": 0.0,
-            "sample_size": 0.0,
-            "confidence": 0.0,
-            "freshness": 0.0,
-            "average_latency_ms": 0.0,
-        }
-    }
-
-    definition = reg.to_mcp_tool_defs(reputation)[0]
-
-    assert definition["meta"] is None
-    assert "Observed quality:" not in definition["description"]
-
-
-def test_dynamic_mcp_defs_keep_fractional_samples_and_private_caller_counts():
-    reg = ToolRegistry()
-    reg.register(_make_tool())
-    definition = reg.to_mcp_tool_defs(
-        {"platform/test_tool": {"reputation_score": 0.8, "sample_size": 0.5, "unique_caller_count": 1}}
-    )[0]
-
-    assert "sample_size=0.5" in definition["description"]
-    assert definition["meta"] == {"teardrop/reputation": {"reputation_score": 0.8, "sample_size": 0.5}}
-
-
-def test_dynamic_mcp_defs_reject_nonfinite_metrics():
-    reg = ToolRegistry()
-    reg.register(_make_tool())
-    definition = reg.to_mcp_tool_defs({"platform/test_tool": {"reputation_score": float("nan"), "sample_size": float("inf")}})[0]
-
-    assert definition["meta"] is None
-    assert "Observed quality:" not in definition["description"]
-
-
-def test_dynamic_mcp_defs_ignore_malformed_reputation():
-    reg = ToolRegistry()
-    reg.register(_make_tool())
-    reputation = {
-        "platform/test_tool": {
-            "reputation_score": "not-a-number",
-            "success_rate": None,
-            "sample_size": "invalid",
-            "average_latency_ms": {},
-        }
-    }
-
-    assert reg.to_mcp_tool_defs(reputation)[0]["description"] == _make_tool().description
+    assert reg.to_mcp_tool_defs({"test_tool": 500})[0]["meta"] == {"teardrop/price": {"cost_usdc": 500, "unit": "call"}}
 
 
 def test_dynamic_mcp_defs_include_guidance_in_description():
@@ -279,7 +161,6 @@ def test_dynamic_mcp_defs_include_guidance_in_description():
     assert "Use when: Use when the task needs guidance." in description
     assert "Limitations: Only works on mainnet." in description
     assert "Alternatives: other_tool, another_tool" in description
-    assert reg.to_mcp_tool_defs(reputation=None)[0]["description"] == description
 
 
 def test_dynamic_mcp_defs_rebuild_without_guidance_duplication():
@@ -301,7 +182,7 @@ def test_dynamic_mcp_defs_rebuild_without_guidance_duplication():
     )
 
     first = reg.to_mcp_tool_defs()[0]["description"]
-    # Re-deriving after a reputation-style refresh must not stack guidance sections.
+    # Re-deriving after a price refresh must not stack guidance sections.
     second = reg.to_mcp_tool_defs()[0]["description"]
     assert second == first
     assert second.count("Use when:") == 1

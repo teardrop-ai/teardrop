@@ -509,7 +509,9 @@ class TestProviderThinking:
             ("gemini-3.1-flash-lite", "none", {"thinking_level": "MINIMAL"}),
             ("gemini-3.1-flash-lite-image", "low", {"thinking_level": "HIGH"}),
             ("gemini-2.5-pro", "none", {"thinking_budget": 128}),
-            ("gemini-2.5-flash", "none", {"thinking_budget": 0}),
+            # gemini-2.5-flash is served as gemini-3.5-flash-lite: budget 0 is
+            # rejected upstream, so the default (minimal) thinking is retained.
+            ("gemini-2.5-flash", "none", {}),
             ("gemini-2.5-flash-lite", "none", {"thinking_budget": 0}),
             ("gemini-2.5-flash", "high", {}),
             ("gemini-2.0-flash", "none", {}),

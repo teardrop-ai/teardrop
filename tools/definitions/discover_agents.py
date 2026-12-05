@@ -44,11 +44,10 @@ class DiscoveredAgent(BaseModel):
     agent_url: str
     agent_card_url: str
     message_endpoint: str
-    catalog_endpoint: str
     tool_count: int
     tool_names: list[str] = Field(
         default_factory=list,
-        description="Names of up to 20 active published tools exposed by the agent organization",
+        description="Names of up to 20 active tools exposed by the agent organization",
     )
     registered_at: str | None = Field(
         default=None,
@@ -64,10 +63,6 @@ class DiscoverAgentsOutput(BaseModel):
     generated_at: str | None
     count: int
     agents: list[DiscoveredAgent]
-    registration_endpoint: str | None = Field(
-        default=None,
-        description="Endpoint where an organization can publish its own A2A endpoint.",
-    )
     registration_benefits_url: str | None = Field(
         default=None,
         description="Machine-readable registration benefits, requirements, and non-guarantees.",
@@ -88,7 +83,7 @@ async def _load_allowlist_context(org_id: str) -> tuple[str | None, set[str] | N
         return None, None
 
     try:
-        from marketplace.context import _get_pool
+        from teardrop.agent_directory import _get_pool
 
         rows = await _get_pool().fetch(
             """
@@ -126,7 +121,7 @@ async def discover_agents(
 ) -> dict[str, Any]:
     """Return opt-in remote A2A agents without making network requests."""
     settings = get_settings()
-    if not settings.marketplace_enabled or not getattr(settings, "a2a_delegation_enabled", True):
+    if not settings.a2a_delegation_enabled:
         return {"generated_at": None, "count": 0, "agents": []}
 
     org_id = ""
@@ -161,7 +156,6 @@ async def discover_agents(
                 "agent_url": agent_url,
                 "agent_card_url": f"{agent_url}/.well-known/agent-card.json",
                 "message_endpoint": f"{agent_url}/message:send",
-                "catalog_endpoint": f"{agent_url}/marketplace/catalog",
                 "tool_count": max(0, int(raw_agent.get("tool_count", 0) or 0)),
                 "tool_names": tool_names,
                 "registered_at": raw_agent.get("registered_at"),
@@ -185,13 +179,12 @@ async def discover_agents(
         "generated_at": snapshot.get("generated_at"),
         "count": len(discovered),
         "agents": discovered,
-        "registration_endpoint": _registry_url(settings, "/marketplace/agent-registration"),
         "registration_benefits_url": _registry_url(settings, "/.well-known/registry-benefits.json"),
     }
 
 
 async def _get_directory() -> dict[str, Any]:
-    from marketplace.agents import get_agent_directory
+    from teardrop.agent_directory import get_agent_directory
 
     return await get_agent_directory()
 
@@ -200,7 +193,7 @@ TOOL = ToolDefinition(
     name="discover_agents",
     version="1.0.0",
     description="Find opt-in remote A2A agents, published tool capabilities, endpoints, and public reputation status.",
-    tags=["a2a", "agents", "marketplace", "discovery"],
+    tags=["a2a", "agents", "discovery"],
     use_when="Use before delegate_to_agent when a specialist agent is needed but its URL is unknown.",
     limitations="Discovery is read-only and does not add an agent to the org allowlist; delegate_to_agent remains authoritative.",
     alternatives=["delegate_to_agent"],

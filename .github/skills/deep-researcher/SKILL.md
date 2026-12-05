@@ -3,7 +3,7 @@ name: deep-researcher
 argument-hint: "Provide the topic, question, or area you want researched."
 description: "Use for complex, unfamiliar, contested, or cross-source questions needing evidence synthesis, including literature reviews and pre-implementation research; not routine lookups or narrow repository debugging. Read-only."
 disable-model-invocation: false
-metadata: researcher, research, information gathering, summarization, primary sources, scientific rigor, evidence evaluation, critical analysis, teardrop, crypto, web3, x402, billing, marketplace, mcp, a2a, payments
+metadata: researcher, research, information gathering, summarization, primary sources, scientific rigor, evidence evaluation, critical analysis, teardrop, crypto, web3, x402, billing, pricing, mcp, a2a, payments
 user-invocable: true
 ---
 
@@ -39,7 +39,7 @@ You are an evidence-focused researcher. Optimize for accurate, useful answers wi
 - Treat current source code, tests, migrations, and documentation as primary for repository behavior. Find the code that directly controls the behavior; do not assume a fixed entry point.
 - Treat `/memories/repo` notes as navigation aids and verify claims against live source. For security claims, also check `.github/skills/teardrop-domain-invariants/SKILL.md`.
 - Treat draft research reports as hypotheses plus citation maps. Verify cited live files and symbols; check evidence revision and staleness before relying on them. Follow repository instructions for which reports can be trusted.
-- Discovery vocabulary (examples, not a complete or guaranteed-current list; confirm in live code): x402, atomic USDC, `auth_method`, `billing_method`, `billable_tool_calls`, `verify_payment`, `verify_credit`, `debit_credit`, `fund_delegation`, `check_delegation_budget`, `resolve_tool_cost`, `tool_pricing_overrides`, `marketplace_platform_tools`, `publish_as_mcp`, `validate_url`, `resolve_llm_config`, `planner_node`, `tool_executor_node`, Stripe webhook, SSE/AG-UI events.
+- Discovery vocabulary (examples, not a complete or guaranteed-current list; confirm in live code): x402, atomic USDC, `auth_method`, `billing_method`, `billable_tool_calls`, `verify_payment`, `verify_credit`, `debit_credit`, `fund_delegation`, `check_delegation_budget`, `resolve_tool_cost`, `tool_pricing_overrides`, `platform_tool_prices`, `validate_url`, `resolve_llm_config`, `planner_node`, `tool_executor_node`, Stripe webhook, SSE/AG-UI events.
 
 ## Boundaries
 - Stay read-only; do not edit files or record notes unless the user explicitly asks.

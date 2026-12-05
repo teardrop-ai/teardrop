@@ -30,7 +30,6 @@ def x402_gateway_env(test_settings, monkeypatch):
     monkeypatch.setenv("MCP_AUTH_ENABLED", "true")
     monkeypatch.setenv("MCP_BILLING_ENABLED", "true")
     monkeypatch.setenv("MCP_X402_ENABLED", "true")
-    monkeypatch.setenv("MARKETPLACE_ENABLED", "false")
     config.get_settings.cache_clear()
     yield
     config.get_settings.cache_clear()
@@ -80,7 +79,6 @@ def _patch_billing(monkeypatch, *, tool_cost: int = 2_000):
     monkeypatch.setattr(billing, "get_current_pricing", AsyncMock(return_value=None))
     monkeypatch.setattr(billing, "resolve_tool_cost", AsyncMock(return_value=tool_cost))
     monkeypatch.setattr("teardrop.usage.record_mcp_call_event", mocks.record)
-    monkeypatch.setattr("marketplace.record_marketplace_tool_usage_many", AsyncMock())
     return mocks
 
 

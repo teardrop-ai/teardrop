@@ -19,16 +19,14 @@ from teardrop.auth import decode_access_token, is_machine_credential_revoked
 from teardrop.config import get_settings
 from teardrop.mcp_gateway._abuse import _anonymous_failure_budget, _anonymous_ip_limit, _record_unbilled_failure, _request_ip
 from teardrop.mcp_gateway._payment_gate import _PaymentGateMixin
-from teardrop.mcp_gateway._payments import _bearer_required, _is_community_tool, _wants_mcp_payment_signal
+from teardrop.mcp_gateway._payments import _wants_mcp_payment_signal
 from teardrop.mcp_gateway._settlement import _SettlementMixin
 from teardrop.mcp_gateway._transport import (
     _JSONRPC_MESSAGE_KEYS,
     _MCP_PREFIX,
     _jsonrpc_error,
     _listing_source_tag,
-    _read_jsonrpc,
     _tag_discovery_request,
-    _tool_call_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -211,9 +209,6 @@ class MCPGatewayMiddleware(_PaymentGateMixin, _SettlementMixin, BaseHTTPMiddlewa
                     except Exception:
                         logger.debug("sentry disconnect probe failed", exc_info=True)
                 raise
-            if is_tools_list and is_anonymous:
-                # Community tools are Bearer + credit only, so anonymous (x402) callers never see them.
-                return await self._without_community_tools(response)
             return response
 
         # ── Phase 0: anonymous unbilled-failure budget (build order §3.1) ──
@@ -246,14 +241,6 @@ class MCPGatewayMiddleware(_PaymentGateMixin, _SettlementMixin, BaseHTTPMiddlewa
                 status_code=503,
                 content=_jsonrpc_error(rpc_id, -32603, "Paid MCP execution is temporarily unavailable."),
             )
-        if pending_debit is None and _is_community_tool(_tool_call_name(await _read_jsonrpc(request))):
-            # Community tools never run unbilled, whatever the auth/billing flags say.
-            if not settings.mcp_billing_enabled:
-                return JSONResponse(
-                    status_code=503,
-                    content=_jsonrpc_error(rpc_id, -32603, "Paid MCP execution is temporarily unavailable."),
-                )
-            return _bearer_required(rpc_id)
 
         # ── Forward to MCPServer ──────────────────────────────────────────
         try:
@@ -318,23 +305,6 @@ class MCPGatewayMiddleware(_PaymentGateMixin, _SettlementMixin, BaseHTTPMiddlewa
         except Exception:
             return False
         return False
-
-    @staticmethod
-    async def _without_community_tools(response: Response) -> Response:
-        if response.status_code != 200:
-            return response
-        chunks: list[bytes] = []
-        async for chunk in response.body_iterator:  # type: ignore[attr-defined]
-            chunks.append(chunk.encode("utf-8") if isinstance(chunk, str) else chunk)
-        body = b"".join(chunks)
-        try:
-            data = json.loads(body)
-            data["result"]["tools"] = [tool for tool in data["result"]["tools"] if not _is_community_tool(tool.get("name"))]
-            body = json.dumps(data).encode("utf-8")
-        except (ValueError, KeyError, TypeError, AttributeError):
-            logger.debug("MCP tools/list response left unfiltered", exc_info=True)
-        headers = {key: value for key, value in response.headers.items() if key.lower() != "content-length"}
-        return Response(content=body, status_code=response.status_code, headers=headers)
 
     # ── Helpers ───────────────────────────────────────────────────────────────
 

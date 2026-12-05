@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: "Eval suite to run. marketplace is the lowest-friction option; smoke/wallet/defi/a2a may need RPC URLs."
+        description: "Eval suite to run. tool_discovery is the lowest-friction option; smoke/wallet/defi/a2a may need RPC URLs."
         required: true
-        default: "marketplace"
+        default: "tool_discovery"
         type: choice
         options:
-          - marketplace
+          - tool_discovery
           - smoke
           - research
           - wallet
@@ -45,10 +45,8 @@ jobs:
       JWT_CLIENT_ID: test-client
       JWT_CLIENT_SECRET: ci-test-secret
       BILLING_ENABLED: "false"
-      MARKETPLACE_ENABLED: "true"
       MEMORY_ENABLED: "false"
       AGENT_CACHE_PREWARM_ENABLED: "false"
-      MARKETPLACE_AUTO_SWEEP_ENABLED: "false"
       AGENT_PROVIDER: anthropic
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       ETHEREUM_RPC_URL: ${{ secrets.ETHEREUM_RPC_URL }}

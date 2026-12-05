@@ -80,8 +80,8 @@ When reviewing Teardrop code or plans, do not assign High confidence until these
 - [ ] Boundary input validation remains strict (schema constraints, sane limits).
 
 **Correctness (high priority):**
-- [ ] Tool-cost precedence remains intact (override -> marketplace price -> global fallback).
-- [ ] Platform tools and org marketplace tools are not conflated.
+- [ ] Tool-cost precedence remains intact (override -> platform price -> global fallback).
+- [ ] Platform tools and org webhook tools are not conflated.
 - [ ] billable_tool_calls and tool_calls are used for their intended semantics.
 - [ ] Cache invalidation is handled after mutable price/catalog changes.
 - [ ] Migration changes preserve additive compatibility and avoid destructive schema changes.

@@ -194,8 +194,7 @@ async def delegate_to_agent(
             }
         if agent_rule is not None and not allowed:
             not_allowed_error = (
-                f"Agent {agent_url} is no longer listed in the marketplace registry, "
-                "so its self-serve allowlist entry is inactive."
+                f"Agent {agent_url} is no longer listed in the agent registry, so its self-serve allowlist entry is inactive."
             )
         if not allowed and settings.a2a_delegation_require_allowlist:
             return {

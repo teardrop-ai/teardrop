@@ -41,13 +41,12 @@ async def test_on_webhook_failure_records_audit_event_and_breaker_increment():
 
 
 @pytest.mark.asyncio
-async def test_on_webhook_failure_tripped_calls_auto_deactivate():
-    """When breaker trips, auto_deactivate_tool_for_health is invoked."""
+async def test_on_webhook_failure_tripped_captures_sentry():
+    """When breaker trips, a sentry warning is captured."""
     with (
         patch("org_tools.runtime._record_event", new_callable=AsyncMock),
         patch("tools.health.record_failure", new_callable=AsyncMock, return_value=True),
         patch("org_tools.runtime.sentry_sdk") as sentry_mock,
-        patch("marketplace.auto_deactivate_tool_for_health", new_callable=AsyncMock) as deact_mock,
     ):
         await org_tools._on_webhook_failure(
             "tool-1",
@@ -58,7 +57,6 @@ async def test_on_webhook_failure_tripped_calls_auto_deactivate():
             status_code=500,
         )
 
-    deact_mock.assert_awaited_once_with("tool-1")
     sentry_mock.capture_message.assert_called_once()
 
 

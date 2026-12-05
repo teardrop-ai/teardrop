@@ -7,7 +7,6 @@ ToolRegistry (the singleton that holds all registered tools and
 exports them as LangChain tools, A2A skills, and MCP definitions).
 
 Owner map:
-  - reputation helpers:  build_reputation_meta, format_mcp_quality_description (MCP ``_meta`` + description trailer)
   - ToolDefinition:      tool declaration model + LangChain conversion
   - ToolRegistry:        register/deprecate/get, exporters (to_langchain_tools, to_mcp_tool_defs);
                          public discovery cards are projected from ``tools.capabilities``
@@ -16,7 +15,6 @@ Owner map:
 from __future__ import annotations
 
 import logging
-import math
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -42,98 +40,15 @@ def _mcp_safe_output_schema(schema: dict[str, Any] | None) -> dict[str, Any] | N
     return None
 
 
-# Namespaced `_meta` key for structured reputation. Follows the MCP `_meta`
-# key grammar (vendor-prefix/name), matching the x402 SDK's `x402/payment`.
-MCP_REPUTATION_META_KEY = "teardrop/reputation"
+# Namespaced `_meta` keys. Follow the MCP `_meta` key grammar (vendor-prefix/name),
+# matching the x402 SDK's `x402/payment`.
 # Atomic USDC per call, resolved by the same resolver tools/call bills with.
 MCP_PRICE_META_KEY = "teardrop/price"
 MCP_MAX_COST_META_KEY = "teardrop/max_cost_usdc"
 
-# Numeric reputation fields surfaced to programmatic MCP clients. Kept in sync
-# with `marketplace.reputation._load_public_reputation` output keys.
-_REPUTATION_META_FIELDS = (
-    "reputation_score",
-    "success_rate",
-    "sample_size",
-    "confidence",
-    "freshness",
-    "average_latency_ms",
-    "unique_caller_count",
-)
 
-
-def _finite_reputation_number(value: Any) -> bool:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return False
-    try:
-        return math.isfinite(value)
-    except OverflowError:
-        return False
-
-
-def _has_reputation_signal(metrics: dict[str, Any] | None) -> bool:
-    """Whether metrics represent observed calls rather than an unrated tool.
-
-    ``marketplace.reputation`` emits all-zero rows for tools with no call
-    history (LEFT JOIN + COALESCE). Advertising ``score=0.00`` for a brand-new
-    tool would wrongly discourage selection, so both the description trailer and
-    the structured ``_meta`` block are suppressed until real signal exists.
-    """
-    if not metrics:
-        return False
-    for field in ("reputation_score", "sample_size", "reputation_sample_size"):
-        value = metrics.get(field)
-        if _finite_reputation_number(value) and value > 0:
-            return True
-    return False
-
-
-def build_reputation_meta(metrics: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Build the structured ``_meta`` block for a tool's reputation metrics.
-
-    Returns ``None`` when the tool is unrated or has no usable numeric metrics,
-    so callers omit the key entirely (MCP clients treat absent ``_meta`` as
-    "unrated" rather than zero).
-    """
-    if not _has_reputation_signal(metrics):
-        return None
-    structured: dict[str, Any] = {}
-    for field in _REPUTATION_META_FIELDS:
-        value = metrics.get(field)
-        if not _finite_reputation_number(value) or value < 0:
-            continue
-        if field == "unique_caller_count" and (not isinstance(value, int) or value < 5):
-            continue
-        structured[field] = value
-    if not structured:
-        return None
-    return {MCP_REPUTATION_META_KEY: structured}
-
-
-def build_mcp_tool_meta(metrics: dict[str, Any] | None, cost_usdc: int) -> dict[str, Any]:
-    return {**(build_reputation_meta(metrics) or {}), MCP_PRICE_META_KEY: {"cost_usdc": int(cost_usdc), "unit": "call"}}
-
-
-def format_mcp_quality_description(description: str, metrics: dict[str, Any] | None) -> str:
-    if not _has_reputation_signal(metrics):
-        return description
-    metrics = metrics or {}
-    quality_metrics: list[str] = []
-    score = metrics.get("reputation_score")
-    if _finite_reputation_number(score) and score >= 0:
-        quality_metrics.append(f"score={score:.2f}")
-    success_rate = metrics.get("success_rate")
-    if _finite_reputation_number(success_rate) and success_rate >= 0:
-        quality_metrics.append(f"success={success_rate:.1%}")
-    sample_size = metrics.get("reputation_sample_size", metrics.get("sample_size"))
-    if _finite_reputation_number(sample_size) and sample_size > 0:
-        quality_metrics.append(f"sample_size={sample_size:g}")
-    latency = metrics.get("average_latency_ms")
-    if _finite_reputation_number(latency) and latency >= 0:
-        quality_metrics.append(f"latency={latency:.0f}ms")
-    if quality_metrics:
-        return f"{description}\n\nObserved quality: {', '.join(quality_metrics)}."
-    return description
+def build_mcp_tool_meta(cost_usdc: int) -> dict[str, Any]:
+    return {MCP_PRICE_META_KEY: {"cost_usdc": int(cost_usdc), "unit": "call"}}
 
 
 class ToolDefinition(BaseModel):
@@ -292,7 +207,6 @@ class ToolRegistry:
 
     def to_mcp_tool_defs(
         self,
-        reputation: dict[str, dict[str, Any]] | None = None,
         prices: dict[str, int] | None = None,
     ) -> list[dict[str, Any]]:
         """Return metadata dicts suitable for dynamic MCP tool registration."""
@@ -310,8 +224,7 @@ class ToolRegistry:
             if _mcp_safe_output_schema(raw_output_schema) is None:
                 output_model = None
 
-            metrics = (reputation or {}).get(f"platform/{tool.name}")
-            description = format_mcp_quality_description(tool.description, metrics)
+            description = tool.description
 
             # Agent guidance stays in the description for LLM-facing clients.
             if tool.use_when:
@@ -330,11 +243,7 @@ class ToolRegistry:
                     "output_schema": _mcp_safe_output_schema(raw_output_schema),
                     "output_model": output_model,
                     "annotations": tool.annotations or {"readOnlyHint": True},
-                    "meta": (
-                        build_mcp_tool_meta(metrics, prices[tool.name])
-                        if prices is not None and tool.name in prices
-                        else build_reputation_meta(metrics)
-                    ),
+                    "meta": build_mcp_tool_meta(prices[tool.name]) if prices is not None and tool.name in prices else None,
                     "implementation": tool.implementation,
                 }
             )

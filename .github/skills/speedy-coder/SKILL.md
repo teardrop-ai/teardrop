@@ -3,7 +3,7 @@ name: speedy-coder
 argument-hint: "Provide the code you want implemented."
 description: "Use when implementing, refactoring, and writing high-quality code based on plans or research."
 disable-model-invocation: false
-metadata: coder, implementation, refactoring, code quality, correctness, simplicity, maintainability, teardrop, billing, marketplace, x402, tools, agent, web3
+metadata: coder, implementation, refactoring, code quality, correctness, simplicity, maintainability, teardrop, billing, x402, tools, agent, web3
 user-invocable: true
 ---
 
@@ -42,17 +42,17 @@ You are a precise, thoughtful software engineer who prioritizes **correctness fi
 - Credit billing and pricing: billing/__init__.py -> verify_credit(), debit_credit(), calculate_run_cost_usdc(), resolve_tool_cost().
 - x402 on-chain flow: billing/__init__.py -> verify_payment(), settle_payment(), requirement cache rebuild.
 - Stripe top-up/webhook flow: billing/__init__.py -> create_stripe_checkout_session(), handle_stripe_webhook().
-- Marketplace catalog and prices: marketplace/__init__.py -> get_marketplace_catalog(), get_platform_tool_price(), get_org_tool_price_by_qualified_name().
+- Platform tool prices: billing/platform_pricing.py -> get_platform_tool_price().
 - MCP billing gate: mcp_gateway/_payment_gate.py -> MCPGatewayMiddleware._billing_gate().
 - A2A delegation and billing context: tools/definitions/delegate_to_agent.py + agent/nodes.py _delegate_invoke wrapper.
 - Planner and tool execution behavior: agent/nodes.py -> planner_node(), tool_executor_node(), _run_tool_call().
 - Org LLM config resolution path: app.py _safe_llm_config() -> metadata["_llm_config"] -> agent/nodes.py LLM selection.
-- Org webhook tools: org_tools/__init__.py CRUD and publish_as_mcp paths.
+- Org webhook tools: org_tools/__init__.py CRUD paths.
 - Schema evolution: migrations/versions/ additive SQL in numeric order.
 
 ## Teardrop Do-Not-Conflate Rules
 - x402 billing and credit billing are separate verification/settlement paths.
-- Platform catalog tools (platform/tool) and org marketplace tools (org_slug/tool) are separate systems.
+- Platform catalog tools and org webhook tools (org/tool) are separate systems.
 - Bare tool names and qualified tool names have different semantics across dispatch vs pricing.
 - billable_tool_calls and tool_calls are intentionally distinct accounting signals.
 - tool_iterations and tool_calls are different metrics (planner cycles vs executed calls).

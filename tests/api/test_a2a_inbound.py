@@ -30,7 +30,6 @@ def _mock_ctx() -> SimpleNamespace:
         graph=_Graph(),
         org_lc_tools=[],
         org_tools_by_name={},
-        mp_by_name={},
         recalled=[],
         llm_config=None,
         org_name="",
@@ -57,7 +56,6 @@ def _failing_ctx() -> SimpleNamespace:
         graph=_Graph(),
         org_lc_tools=[],
         org_tools_by_name={},
-        mp_by_name={},
         recalled=[],
         llm_config=None,
         org_name="",
@@ -75,7 +73,6 @@ def _hanging_ctx() -> SimpleNamespace:
         graph=_Graph(),
         org_lc_tools=[],
         org_tools_by_name={},
-        mp_by_name={},
         recalled=[],
         llm_config=None,
         org_name="",
@@ -111,7 +108,6 @@ def _async_task(**overrides) -> SimpleNamespace:
 
 
 async def _noop_dispatch_settlement(*_args, **kwargs):
-    kwargs["result"]["marketplace_stats_billable"] = False
     billing = kwargs["billing"]
     if billing.verified and billing.billing_method == "x402":
         kwargs["result"]["settlement_tx"] = "0xsettled"
@@ -423,7 +419,6 @@ async def test_message_send_unsettled_x402_withholds_result(anon_client, test_se
 
     async def _unsettled_dispatch(*_args, **kwargs):
         dispatch_kwargs.update(kwargs)
-        kwargs["result"]["marketplace_stats_billable"] = False
         if False:
             yield None
 

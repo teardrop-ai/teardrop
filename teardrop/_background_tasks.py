@@ -18,7 +18,6 @@ from billing import (
 from billing.context import _get_pool
 from labeling.anchor import anchor_tick
 from labeling.worker import labeling_tick
-from marketplace import reputation_rollup_once
 from scheduling import recover_expired_event_dispatches
 from shared.db_pool import PgPool
 from teardrop.a2a_tasks import A2AInboundTask, recover_orphaned_inbound_tasks
@@ -167,12 +166,6 @@ async def _a2a_inbound_task_recovery_iter() -> None:
         logger.warning("A2A task recovery: finalized %d expired task lease(s)", len(recovered))
 
 
-async def _reputation_rollup_iter() -> None:
-    upserted = await reputation_rollup_once()
-    if upserted:
-        logger.info("Reputation rollup: upserted %d tool aggregates", upserted)
-
-
 async def _retention_sweep_iter() -> None:
     result = await retention_sweep_once()
     logger.info(
@@ -305,16 +298,6 @@ async def _x402_nonce_cleanup_loop() -> None:
         _x402_nonce_cleanup_iter,
         settings.refresh_token_cleanup_interval_seconds,
         monitor_slug="x402-nonce-cleanup",
-    )
-
-
-async def _reputation_rollup_loop() -> None:
-    """Periodically recompute marketplace reputation aggregates (runs as background task)."""
-    await _run_periodic(
-        "Reputation rollup",
-        _reputation_rollup_iter,
-        settings.reputation_rollup_interval_seconds,
-        monitor_slug="reputation-rollup",
     )
 
 

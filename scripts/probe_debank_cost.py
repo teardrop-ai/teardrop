@@ -42,7 +42,7 @@ from tools._internals._http_session import close_http_sessions, get_debank_sessi
 
 _DEBANK_BASE_URL = "https://pro-openapi.debank.com/v1"
 _UNIT_PRICE_USDC = 0.0002  # $200 / 1M units
-_PLATFORM_PRICE_USDC = 0.020  # current marketplace price for get_wallet_positions
+_PLATFORM_PRICE_USDC = 0.020  # current platform price for get_wallet_positions
 
 # Documented unit costs from cloud.debank.com/#view-all-apis (fallback when
 # DeBank does not expose usage in response headers).

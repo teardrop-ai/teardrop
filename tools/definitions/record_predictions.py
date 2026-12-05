@@ -50,7 +50,7 @@ TOOL = ToolDefinition(
         "scoring. Call exactly once with the complete prediction document — never partially or repeatedly."
     ),
     limitations=(
-        "Internal sink for scheduled analysis, not a caller-facing marketplace tool. Stores the prediction "
+        "Internal sink for scheduled analysis, not a caller-facing tool. Stores the prediction "
         "as given; no validation of prediction quality or deduplication across calls."
     ),
     alternatives=["get_datetime"],

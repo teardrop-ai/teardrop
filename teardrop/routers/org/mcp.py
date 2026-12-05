@@ -248,7 +248,7 @@ class TestMcpToolRequest(BaseModel):
     """Pre-publish MCP tool diagnostic probe.
 
     Used by the dashboard wizard to verify an MCP tool actually executes
-    before the author publishes it as a marketplace listing. Performs a real
+    before the author wires it up as an org tool. Performs a real
     ``call_tool`` against the author's own registered MCP server. Unbilled,
     does not write to the audit trail, and does not interact with the circuit
     breaker — mirroring ``POST /tools/test-webhook`` semantics.

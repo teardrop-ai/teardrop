@@ -4,7 +4,7 @@
 """API tests for per-admin rate limiting on financial mutation endpoints.
 
 A compromised or leaked admin token can hammer state-mutating financial
-endpoints (top-up, withdrawal processing, marketplace sweep, pricing). Each of
+endpoints (top-up, pricing overrides, spending limits). Each of
 these endpoints now calls ``_enforce_rate_limit`` keyed on the acting admin's
 user id. These tests assert the 429 path by forcing the underlying sliding
 window check to deny.
@@ -51,27 +51,6 @@ async def test_admin_topup_allowed_when_under_limit(admin_api_client, _allow_rat
         json={"org_id": "org-abc", "amount_usdc": 1_000_000},
     )
     assert resp.status_code == 200
-
-
-@pytest.mark.anyio
-async def test_admin_sweep_rate_limited(admin_api_client, _deny_rate_limit):
-    resp = await admin_api_client.post("/admin/marketplace/sweep")
-    assert resp.status_code == 429
-
-
-@pytest.mark.anyio
-async def test_admin_process_withdrawal_rate_limited(admin_api_client, _deny_rate_limit):
-    resp = await admin_api_client.post("/admin/marketplace/process-withdrawal/wd-1")
-    assert resp.status_code == 429
-
-
-@pytest.mark.anyio
-async def test_admin_complete_withdrawal_rate_limited(admin_api_client, _deny_rate_limit):
-    resp = await admin_api_client.post(
-        "/admin/marketplace/complete-withdrawal/wd-1",
-        json={"tx_hash": "0xabcdef0123456789"},
-    )
-    assert resp.status_code == 429
 
 
 @pytest.mark.anyio

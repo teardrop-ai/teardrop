@@ -15,15 +15,14 @@ Teardrop issued RS256 JWTs are required for authorization on most endpoints. Pub
 | `POST` | `/agent/run` | Bearer | Main streaming endpoint (SSE) |
 | `POST` | `/message:send` | Bearer or x402 | Inbound A2A endpoint; blocking by default, or `202` with `Prefer: respond-async` (when enabled) |
 | `GET` | `/message:status/{task_id}` | Bearer or capability | Poll an asynchronous inbound A2A task (when enabled) |
-| `GET` | `/agent/tools` | Bearer | Tool inventory for current org (platform, org, and subscribed marketplace tools) |
+| `GET` | `/agent/tools` | Bearer | Tool inventory for current org (platform and org tools) |
 | `GET` | `/agent/tool-exclusions` | Bearer | List the org's persisted tool exclusions |
 | `POST` | `/agent/tool-exclusions` | Bearer | Persist a tool exclusion (merged with per-request `tool_policy.exclude_names` on every run) |
 | `DELETE` | `/agent/tool-exclusions/{tool_name}` | Bearer | Remove a persisted tool exclusion |
-| `GET` | `/.well-known/agent-card.json` | — | A2A agent card with MCP discovery and optional marketplace metadata |
-| `GET` | `/.well-known/reputation.json` | — | Aggregate quality metrics for active marketplace tools; caller counts are omitted below five distinct orgs |
+| `GET` | `/.well-known/agent-card.json` | — | A2A agent card with MCP discovery |
 | `GET` | `/.well-known/x402` | — | Public x402 discovery metadata for registries and validators; advertises the `grant_type=x402` bootstrap entrypoint when enabled. When `MCP_X402_ENABLED`, the `/tools/mcp` resource lists `tools` (`name`, `description`, `scheme: exact`, `amount_usdc`) for each positively priced, x402-payable tool from the shared capability manifest — the same per-call amount the gateway challenges for |
 | `GET` | `/.well-known/x402.json` | — | Legacy JSON alias for x402 discovery metadata |
-| `GET` | `/.well-known/mcp/server-card.json` | — | Static MCP tool catalogue for Smithery; lists platform tools from the shared capability manifest (`tools/capabilities.py`) with the same `_meta` (`teardrop/reputation`, `teardrop/price`) as live `tools/list`; advertises `bearer` + `x402` auth schemes and an `x402` capability block (network, scheme, discovery URL, bootstrap endpoint) when `MCP_X402_ENABLED` |
+| `GET` | `/.well-known/mcp/server-card.json` | — | Static MCP tool catalogue for Smithery; lists platform tools from the shared capability manifest (`tools/capabilities.py`) with the same `_meta` (`teardrop/price`) as live `tools/list`; advertises `bearer` + `x402` auth schemes and an `x402` capability block (network, scheme, discovery URL, bootstrap endpoint) when `MCP_X402_ENABLED` |
 | `GET` | `/.well-known/agent.json` | — | Legacy alias for the agent card used by older crawlers |
 | `GET` | `/.well-known/jwks.json` | — | RS256 public key in JWKS format (for external JWT verification) |
 | `GET` | `/docs` | — | Swagger UI |
@@ -102,7 +101,7 @@ A new Stripe or on-chain USDC top-up re-queues, best-effort, the org's credit ch
 
 Credit admission (agent runs, scheduled runs, and credit-billed MCP tool calls) subtracts the org's outstanding unpaid credit charges from the last 7 days (settlements still pending, retrying, or exhausted) from the available balance, and counts them toward the org daily cap and the caller's principal cap. A request is rejected with `Insufficient credit` naming the owed amount when the net balance cannot cover the required reserve; top up to clear the debt. Orgs with no unpaid charges are admitted exactly as before.
 
-A credit charge whose first debit fails is retried in the background; when the retry succeeds, the marketplace tool authors used in that run or MCP call are paid exactly once in the same transaction as the debit. Promotional-credit runs never create author earnings.
+A credit charge whose first debit fails is retried in the background; when the retry succeeds, the debit is recorded exactly once.
 
 If a client disconnects or cancels a `/agent/run` stream, the run is still billed for the tokens and billable tool calls that run checkpointed before the cancellation (settled in the background; no further SSE frames are sent). Nothing is charged when the run checkpointed no billable work. Runs that end with a platform error are not billed.
 
@@ -118,21 +117,15 @@ The zero-cost tools `calculate`, `get_datetime`, `count_text_stats`, and `discov
 
 `/tools/mcp` accepts x402 over both transports. HTTP clients send `Payment-Signature`/`X-Payment` and receive a bare `402` with the `PAYMENT-REQUIRED` header. MCP clients (requests with `MCP-Protocol-Version` or an `Accept` that includes `text/event-stream`) receive a `200` JSON-RPC result with `isError: true` and the `PaymentRequired` object in `structuredContent`, then pay by retrying with `params._meta["x402/payment"]`. Settled `_meta` payments return the receipt in `result._meta["x402/payment-response"]`. Every settled x402 call, on either transport, also returns the base64 `SettleResponse` receipt in the `PAYMENT-RESPONSE` header (with a legacy `X-PAYMENT-RESPONSE` alias). Callers without x402 can instead use a Bearer token from `POST /token` for prepaid credits.
 
-The public `/tools/mcp` `tools/list` exposes platform tools, plus published community tools when the request carries a Bearer token (community tools are not payable with x402, so anonymous listings omit them). Each entry carries reputation as an `Observed quality:` description suffix for LLM clients and a structured `_meta["teardrop/reputation"]` object for programmatic clients, plus `_meta["teardrop/price"] = {"cost_usdc": <atomic USDC>, "unit": "call"}`. Platform tools use bare names; community tools use `{org_slug}/{tool_name}`. Listings refresh every five minutes, and `tools/call` always bills the live price. Metrics include `reputation_score`, `success_rate`, `sample_size`, `confidence`, `freshness`, `average_latency_ms`, and privacy-thresholded `unique_caller_count`. Unrated tools omit the quality suffix and reputation metadata; absence means "unrated", not zero. For a bulk index, use `GET /.well-known/reputation.json`.
-
-Community tools on `/tools/mcp` require a Bearer token and funded credit; no subscription is required. They are not payable with x402: anonymous calls get `401` with JSON-RPC `-32001`, before any payment challenge. A community call never runs unbilled; with MCP billing disabled it returns `503` `-32603`. The MCP server card lists platform tools and, when the marketplace is enabled, advertises `marketplace.mcp_url` (`/tools/mcp`) for community tools.
+The public `/tools/mcp` `tools/list` exposes platform tools by bare name; anonymous and Bearer callers receive the same listing. Each entry carries `_meta["teardrop/price"] = {"cost_usdc": <atomic USDC>, "unit": "call"}`. Listings refresh every five minutes, and `tools/call` always bills the live price. Bearer callers settle each call against prepaid credit; anonymous callers are challenged with x402, or execute free when the tool's price is `0`.
 
 Credit callers may bound any call with `params._meta["teardrop/max_cost_usdc"]` (non-negative integer, atomic USDC); the charged amount never exceeds it. Org and principal pause and 24-hour caps still apply, and the per-org MCP rate limit applies. Rejected, failed, and unaffordable calls are not charged.
 
 | HTTP | JSON-RPC code | Meaning |
 |------|---------------|---------|
 | `400` | `-32602` | Invalid `max_cost_usdc` |
-| `401` | `-32001` | Community tools need a Bearer token and funded credit |
 | `402` | `-32000` | Credit check failed; the message includes funding guidance |
 | `402` | `-32004` | Price exceeds `max_cost_usdc` |
-| `403` | `-32003` | Promotional credit cannot pay community authors |
-| `403` | `-32005` | Authors cannot call their own tool; use `POST /tools/test-webhook` |
-| `404` | `-32601` | Community tool not found or unpublished |
 | `200` | `isError: true` | Invalid arguments or tool execution failure (not charged) |
 
 #### MPP charge on MCP
@@ -147,83 +140,9 @@ To pay, broadcast a standard ERC-20 transfer of exactly `amount` of `currency` f
 | `402` | `-32043` | Challenge not issued by this server, expired, or terms changed; transfer missing, unconfirmed, mismatched, or mined before the challenge; or hash already used. Includes a replacement challenge in `error.data.challenges` |
 | `503` | `-32603` | Replay store or chain RPC unavailable; retry the same credential before it expires |
 
-#### `/mcp/v1` marketplace gateway (removed)
+#### `/mcp/v1` gateway (removed)
 
 `POST /mcp/v1` reached its 2026-10-29 sunset and has been removed; requests now return `404`. Use `/tools/mcp`: send `Accept: application/json` (Streamable HTTP), call platform tools by bare name instead of `platform/{tool_name}`, and expect the HTTP statuses above.
-
-### Marketplace
-
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| `GET` | `/marketplace/catalog` | — | Public catalog with optional `org_slug`, `category`, `sort`, `limit`, and `cursor` query params |
-| `GET` | `/marketplace/catalog/{org_slug}/{tool_name}` | — | Public detail for one published catalog tool |
-| `GET` | `/marketplace/quote?tool={org_slug}/{tool_name}` | — | Current effective atomic-USDC price for one published tool; advisory expiry follows the active pricing-cache TTL |
-| `GET` | `/marketplace/authors` | — | Public author index with active-tool counts and aggregate calls; supports `q`, `limit`, and `cursor` |
-| `GET` | `/marketplace/authors/{org_slug}` | — | Public author profile with aggregate calls and paginated tools |
-| `GET` | `/marketplace/agents` | — | Public opt-in A2A endpoint directory with privacy-thresholded reputation; supports `q`, `sort`, `stale`, `limit`, and `cursor` |
-| `GET` | `/marketplace/llms.txt` | — | Plain-text catalog index for LLM crawlers and agent-discovery surfaces; per-tool entries include description, price, health, and reputation link |
-| `POST` | `/marketplace/author-config` | Bearer | Create or update author settlement wallet; admins may set any valid wallet, while the owning SIWE wallet is restricted to itself |
-| `GET` | `/marketplace/author-config` | Bearer | Get author settlement wallet config |
-| `PUT` | `/marketplace/agent-registration` | Admin or org-machine Bearer | Validate and publish one HTTPS A2A endpoint for the authenticated organization |
-| `GET` | `/marketplace/agent-registration` | Bearer | Get the authenticated organization's A2A endpoint registration |
-| `DELETE` | `/marketplace/agent-registration` | Admin or org-machine Bearer | Remove the authenticated organization's public A2A endpoint registration |
-| `POST` | `/marketplace/import/preview` | Bearer | Preview importable MCP tools, normalized schemas, and publish blockers |
-| `POST` | `/marketplace/import/publish` | Admin or org-machine Bearer | Publish of MCP-backed marketplace tools |
-| `GET` | `/marketplace/balance` | Bearer | Author earnings balance |
-| `GET` | `/marketplace/earnings` | Bearer | Author earnings history |
-| `GET` | `/marketplace/earnings/by-tool` | Bearer | Author earnings grouped by tool |
-| `POST` | `/marketplace/withdraw` | Admin or machine-org owning-SIWE Bearer | Request an author payout to the configured settlement wallet; non-admins require an owning SIWE wallet and server-set `acquisition_source` of `siwe` or `x402`; client credentials cannot withdraw |
-| `GET` | `/marketplace/withdrawals` | Bearer | Withdrawal history |
-| `POST` | `/marketplace/subscriptions` | Bearer | Pin a community tool into the org's `/agent/run` tool set (not required for `/tools/mcp`) |
-| `GET` | `/marketplace/subscriptions` | Bearer | List pinned community tools |
-| `DELETE` | `/marketplace/subscriptions/{id}` | Bearer | Unpin a community tool |
-
-### Agent-Run Pins vs Direct Tool Calls
-
-The `/marketplace/subscriptions` routes retain their legacy names: a subscription
-is an organization-level **pin** selecting a community tool for `/agent/run`, not
-a recurring payment plan or permission to call it directly through MCP. Unpinning
-removes that selection; it does not revoke direct MCP access. Published community
-tools can be called through `/tools/mcp` without a pin, subject to authentication,
-funded-credit requirements, argument validation, and the tool's current price.
-
-Ownership, agent-run selection, and payment are separate concepts:
-
-- Catalog `tool_type` identifies `platform` or `community`; it does not indicate
-    whether the caller has pinned the tool.
-- In `/agent/tools`, `source` identifies platform, org-owned, or marketplace
-    tools. The existing `access_mode="included"` means no marketplace pin is needed;
-    `access_mode="subscribed"` is the legacy value for a pinned community tool.
-    Neither value means the tool is free or that payment has been authorized.
-- A pin does not guarantee executability. Runtime injection skips tools that are
-    no longer published, whose schema differs from the pinned schema hash, or whose
-    runtime wrapper cannot be built. Run policy and execution failures can also
-    prevent a selected tool from being called. Inventory is not an execution guarantee.
-
-`GET /marketplace/catalog` sorts by `name`, `price_asc`, `price_desc`, `popularity`, or `reputation`. Categories are `defi`, `search`, `data`, `communication`, and `utility`; an empty category is allowed for uncategorized tools. `cost_usdc` is the effective per-call price exactly as billed by `/agent/run`, `/tools/mcp`, and `GET /marketplace/quote`; price sorting uses the listed price before admin overrides. `output_schema` is the tool's declared result schema, or `null`. `total_calls`, `reputation_score`, and `success_rate` are non-financial aggregate stats; `reputation_score` and `success_rate` are `null` for unrated tools (absence means "unrated", not zero). `unique_caller_count` is omitted below five distinct calling orgs. These fields are not sourced from the immutable earnings ledger.
-
-`GET /marketplace/authors` returns active published authors, including the `platform` pseudo-author when platform tools are active. Each entry contains `org_slug`, `org_name`, `tool_count`, and aggregate `total_calls`; `q` searches the public organization name or slug, and `cursor` is an opaque slug keyset token. Follow an author entry with `GET /marketplace/authors/{org_slug}` to retrieve its paginated tools. The author index is catalog metadata only and does not provide a remote A2A URL.
-
-The A2A Agent Endpoint Registry is independent of the delegation allowlist. An organization admin or its org-bound client-credentials token publishes an HTTPS base URL with `PUT /marketplace/agent-registration`; Teardrop SSRF-checks the URL, discovers its agent card, and requires the `/message:send` endpoint used by the outbound client. Unscoped config-based client credentials are rejected. `POST /marketplace/agent-registration/preview` (same authorization) returns the verdict `PUT` would give (`registrable`, `detail`, `agent_url`, `price_per_task_usdc`) without writing. `POST /marketplace/agent-registration/test` adds one unpaid, unbilled `/message:send` probe and returns `passed` plus pass/warn/fail `checks`; priced agents must answer `402` with an `exact` offer on `X402_NETWORK` at or below the advertised price, and nothing is signed. All three fetch a fresh agent card. Registration does not authorize outbound delegation by itself (it makes the endpoint eligible for member self-serve allowlisting) and does not provide cryptographic ownership verification. `GET /marketplace/agent-registration` is organization-scoped for any authenticated member; `DELETE` accepts the same admin or org-machine authorization. MCP import publishing accepts the same admin or org-machine authorization and requires a configured settlement wallet. The public `GET /marketplace/agents` directory includes only registered endpoints and uses an opaque keyset cursor. `sort` is `name` (default, ascending slug) or `reputation` (descending score, null scores last, slug as the tie-breaker). `stale` is `all` (default), `active` (`is_stale=false`), or `stale` (`is_stale=true`). Privacy-suppressed or untested entries have `is_stale=null` and appear only with `stale=all`. Invalid non-empty cursors and cursors reused with a different sort or stale filter return `422` rather than silently restarting pagination. Legacy slug-only cursors remain valid for the default name/all view.
-
-Agent-directory reputation is derived from A2A delegation events, not marketplace earnings. It uses 14-day recency decay, a Beta(4,1) prior, and a 30-day freshness adjustment. Metrics remain null until at least five distinct calling organizations are present; self-traffic, local failures, and `possibly_delivered` outcomes are excluded. Legacy events with `failure_origin=unknown` remain included because their origin cannot be reconstructed safely. Eligible entries include `last_event_at` as an ISO 8601 timestamp and `is_stale`, derived when the cached snapshot is built; `is_stale` becomes true after 60 days without an eligible event. Both fields remain null when reputation metrics are privacy-suppressed or no eligible event exists. `registered_at` is an additive ISO 8601 timestamp derived from endpoint registration and is only a recency/cohort signal for new entrants; it is not a quality or ownership attestation and does not bypass reputation privacy or delegation controls. The directory snapshot is cached for up to five minutes, so these derived values can lag the latest event by that interval.
-
-Reputation uses a 14-day recency decay, a Beta(4,1) prior, and a 30-day freshness adjustment. Therefore `success_rate` is a posterior quality estimate, not raw successes divided by calls. Author-org self-calls, inactive tools, unpublished tools, and internal tools are excluded.
-
-The planner-facing `discover_agents` tool searches agent name, organization slug,
-and active published tool names; it returns at most 20 tool names per agent. An
-outbound Agent Card may advertise a positive integer `price_per_task_usdc` in
-atomic USDC. When billing is enabled, a price above the effective allowlist cap
-returns `error_type=advertised_price_exceeds_cap` before funding or x402; a lower
-price is rechecked against the live org and principal budgets and includes the
-existing platform fee. Missing or invalid card prices fall back to the per-agent
-cap as the pre-debit bound, so a malformed optional price never blocks an
-otherwise valid agent. For x402 rows the treasury signs only the cheapest
-`exact` offer at or below that bound (fee excluded), the caller is charged the
-signed amount plus fee, and a remote that never answers `402` costs nothing.
-No financial mutation occurs until validation and budget checks pass.
-
-`POST /marketplace/author-config` accepts any valid `0x` + 40-hex Ethereum/Base address and stores the canonical EIP-55 checksummed form. `POST /marketplace/import/publish` may omit `input_schema` and `output_schema`; when omitted, Teardrop reuses the normalized or synthesized schemas from live MCP discovery.
 
 ### Wallets
 
@@ -237,7 +156,7 @@ No financial mutation occurs until validation and budget checks pass.
 
 #### Agent Wallets (CDP-managed, per-org)
 
-Each org can provision a single CDP-backed USDC wallet per chain for receiving delegation payments and marketplace earnings. Enable with `AGENT_WALLET_ENABLED=true` and set CDP credentials.
+Each org can provision a single CDP-backed USDC wallet per chain for receiving delegation payments. Enable with `AGENT_WALLET_ENABLED=true` and set CDP credentials.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
@@ -310,9 +229,6 @@ different counting semantics and must not interpret the drop as lost demand.
 | `POST` | `/admin/billing/pending/{id}/retry` | Admin | Retry a specific failed settlement |
 | `GET` | `/admin/orgs/{org_id}/spending` | Admin | Get org spending config (caps, pause status) |
 | `PATCH` | `/admin/orgs/{org_id}/spending` | Admin | Update org spending caps and pause status |
-| `GET` | `/admin/marketplace/sweep-status` | Admin | Status of pending, in-flight, and exhausted withdrawals |
-| `POST` | `/admin/marketplace/sweep-retry/{id}` | Admin | Reset a failed, exhausted, or reconciled in-flight withdrawal after chain verification |
-| `POST` | `/admin/marketplace/process-withdrawal/{id}` | Admin | Manually process a single withdrawal |
 
 ### Custom Tools
 
@@ -321,11 +237,11 @@ Custom webhook tools are currently read-only and must use the `GET` HTTP method.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `POST` | `/tools` | Bearer | Register a custom webhook tool; `publish_as_mcp=true` requires a `publish`-scoped machine credential |
+| `POST` | `/tools` | Bearer | Register a custom webhook tool |
 | `GET` | `/tools` | Bearer | List org's custom tools |
 | `GET` | `/tools/{tool_id}` | Bearer | Get a specific custom tool |
-| `PATCH` | `/tools/{tool_id}` | Bearer | Update a custom tool; machine credentials need `publish` scope to publish or modify an already-published tool |
-| `DELETE` | `/tools/{tool_id}` | Bearer | Delete a custom tool; machine credentials need `publish` scope for an already-published tool |
+| `PATCH` | `/tools/{tool_id}` | Bearer | Update a custom tool |
+| `DELETE` | `/tools/{tool_id}` | Bearer | Delete a custom tool |
 | `POST` | `/tools/test-webhook` | Bearer | Fire a test request to a webhook URL |
 
 ### Memory
@@ -356,7 +272,20 @@ Connect external MCP servers to your org. Their tools are discovered and made av
 
 Agent allowlist and delegation history. Agents must be added to the allowlist before delegating to them.
 
-The planner may call the zero-cost `discover_agents` tool when a remote URL is unknown. It reads the local public directory snapshot, excludes the caller's own organization, derives the remote Agent Card and `/message:send` URLs, and reports allowlist status for context. It does not authorize an agent or make outbound network requests; `delegate_to_agent` remains the authorization and delivery path. Discovery returns an empty result when either marketplace or outbound A2A delegation is disabled.
+The planner may call the zero-cost `discover_agents` tool when a remote URL is unknown. It reads the local public directory snapshot, excludes the caller's own organization, derives the remote Agent Card and `/message:send` URLs, and reports allowlist status for context. It does not authorize an agent or make outbound network requests; `delegate_to_agent` remains the authorization and delivery path. Discovery returns an empty result when outbound A2A delegation is disabled.
+
+The planner-facing `discover_agents` tool searches agent name, organization slug,
+and active published tool names; it returns at most 20 tool names per agent. An
+outbound Agent Card may advertise a positive integer `price_per_task_usdc` in
+atomic USDC. When billing is enabled, a price above the effective allowlist cap
+returns `error_type=advertised_price_exceeds_cap` before funding or x402; a lower
+price is rechecked against the live org and principal budgets and includes the
+existing platform fee. Missing or invalid card prices fall back to the per-agent
+cap as the pre-debit bound, so a malformed optional price never blocks an
+otherwise valid agent. For x402 rows the treasury signs only the cheapest
+`exact` offer at or below that bound (fee excluded), the caller is charged the
+signed amount plus fee, and a remote that never answers `402` costs nothing.
+No financial mutation occurs until validation and budget checks pass.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|

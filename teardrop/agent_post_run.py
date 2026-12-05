@@ -9,8 +9,8 @@ block the SSE stream:
 * :func:`fetch_usage_snapshot` reads the final graph state (best-effort).
 * :func:`calculate_run_cost` derives the atomic-USDC run cost from live pricing.
 * :func:`dispatch_settlement` performs credit debit or x402 on-chain settlement
-  and yields ``BILLING_SETTLEMENT`` SSE frames, signalling whether marketplace
-  stats should be billed via the supplied ``result`` dict.
+  and yields ``BILLING_SETTLEMENT`` SSE frames, reporting the settled amount
+  via the supplied ``result`` dict.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from teardrop.usage import record_tool_call_events
 
 logger = logging.getLogger(__name__)
 
-# Run finalizers (usage, settlement, earnings) must outlive client disconnects and
+# Run finalizers (usage, settlement) must outlive client disconnects and
 # are drained at shutdown before billing/usage resources close.
 _finalize_tasks: set[asyncio.Task] = set()
 _FINALIZER_DRAIN_TIMEOUT_SECONDS = 30.0
@@ -292,18 +292,14 @@ async def dispatch_settlement(
     result: dict[str, Any],
     enqueue_x402_retry: bool = True,
     source: str = "api",
-    earnings_allocations: list[dict] | None = None,
 ):
     """Credit debit or x402 settlement, yielding ``BILLING_SETTLEMENT`` frames.
 
     ``cost_usdc`` is the caller charge from :func:`calculate_run_cost`. Sets
-    ``result["marketplace_stats_billable"]`` to ``True`` when a charge
-    succeeded so the caller can record marketplace tool usage stats.
-    Callers that withhold unsettled x402 results pass ``enqueue_x402_retry=False``.
-    ``earnings_allocations`` are persisted with a failed credit debit so the
-    retry worker pays marketplace authors once the charge is recovered.
+    ``result["settlement_amount_usdc"]`` / ``result["settlement_tx"]`` once a
+    charge succeeds. Callers that withhold unsettled x402 results pass
+    ``enqueue_x402_retry=False``.
     """
-    result["marketplace_stats_billable"] = False
     result["settlement_amount_usdc"] = 0
     result["settlement_tx"] = ""
 
@@ -336,7 +332,6 @@ async def dispatch_settlement(
             principal_id=principal_id or None,
         )
         if success:
-            result["marketplace_stats_billable"] = True
             result["settlement_amount_usdc"] = deducted_amount
             await record_settlement(usage_event.id, deducted_amount, "", "settled")
             await _charge("credit", "settled", cost_usdc, deducted_amount)
@@ -362,7 +357,6 @@ async def dispatch_settlement(
                 cost_usdc,
                 principal_id=principal_id or None,
                 charge_id=charge_id,
-                earnings_allocations=earnings_allocations,
             )
             logger.warning("Credit debit failed run_id=%s org_id=%s", run_id, org_id)
     else:
@@ -401,7 +395,6 @@ async def dispatch_settlement(
                 org_id,
             )
         if not settlement_timed_out and billing_settled.settled:
-            result["marketplace_stats_billable"] = True
             result["settlement_amount_usdc"] = max(0, billing_settled.amount_usdc)
             result["settlement_tx"] = billing_settled.tx_hash
             await record_settlement(

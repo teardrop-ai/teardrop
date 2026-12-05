@@ -94,11 +94,9 @@ async def set_agent_run_outcome(
 ) -> JSONResponse:
     """Label the ground-truth outcome (-1/0/1) of a past run — feeds the decision graph.
 
-    Ownership is verified the same way as marketplace tool feedback
-    (``submit_marketplace_tool_feedback``): the run must belong to the
-    authenticated user's own invoice history. The label is applied once —
-    resubmitting after a label already exists returns 404 rather than
-    silently overwriting it.
+    Ownership is verified against invoice history: the run must belong to the
+    authenticated user. The label is applied once — resubmitting after a label
+    already exists returns 404 rather than silently overwriting it.
     """
     org_id = _require_org_id(payload, "No org_id in token — outcomes require an org-scoped credential.")
     user_id = payload.get("sub", "")

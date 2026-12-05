@@ -103,8 +103,6 @@ def _dry_run_payload(plan: dict[str, Any]) -> dict[str, Any]:
 
 async def _preflight(plan: dict[str, Any], pool: PgPool) -> None:
     settings = get_settings()
-    if not settings.marketplace_enabled:
-        raise RuntimeError("MARKETPLACE_ENABLED must be true for public A2A reputation to be visible.")
     if not settings.a2a_delegation_enabled:
         raise RuntimeError("A2A_DELEGATION_ENABLED must be true.")
     if not settings.a2a_delegation_billing_enabled:

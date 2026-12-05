@@ -510,14 +510,9 @@ class TestDeleteOrgToolNameReuse:
         try:
             pool = _pool()
 
-            # Delete step: mock execute to return row updated, fetchrow for name/publish info
+            # Delete step: mock execute to return row updated, fetchrow for the audit name
             pool.execute = AsyncMock(return_value="UPDATE 1")
-            pool.fetchrow = AsyncMock(
-                side_effect=[
-                    {"name": "crm_lookup", "publish_as_mcp": False},
-                    {"slug": "test-org"},
-                ]
-            )
+            pool.fetchrow = AsyncMock(return_value={"name": "crm_lookup"})
 
             with patch.object(org_tools_module.base, "_pool", pool):
                 deleted = await org_tools_module.delete_org_tool("tool-1", "org-1", actor_id="user-1")
@@ -763,8 +758,7 @@ class TestCacheInvalidation:
         cache = org_tools_module._get_org_tool_cache("org-1")
         cache._value = [_sample_org_tool()]
         cache._expires = time.monotonic() + 9999
-        with patch("org_tools.cache.get_redis", return_value=None):
-            await invalidate_org_tools_cache("org-1")
+        await invalidate_org_tools_cache("org-1")
         assert cache._value is None
 
 
@@ -903,8 +897,6 @@ class TestUpdateOrgTool:
             "has_auth": False,
             "timeout_seconds": 10,
             "is_active": True,
-            "publish_as_mcp": False,
-            "marketplace_description": "",
             "base_price_usdc": 0,
             "schema_hash": "",
             "last_schema_changed_at": None,
@@ -948,66 +940,8 @@ class TestUpdateOrgTool:
         assert result is not None
         assert result.description == "Updated!"
 
-    async def test_deactivate_cascades_to_subscriptions(self, monkeypatch):
-        """Setting is_active=False on a published tool must deactivate subscriptions."""
-        pool = MagicMock()
-        row = self._make_row()
-        row["publish_as_mcp"] = True
-        updated_row = dict(row, is_active=False)
-        pool.fetchrow = AsyncMock(side_effect=[row, updated_row, {"slug": "test-org"}])
-        pool.execute = AsyncMock()
-        monkeypatch.setattr(org_tools_module.base, "_pool", pool)
-        monkeypatch.setattr(org_tools_module.crud, "invalidate_org_tools_cache", AsyncMock())
-        monkeypatch.setattr(org_tools_module.crud, "invalidate_marketplace_cache", AsyncMock())
-        monkeypatch.setattr(org_tools_module.crud, "_record_event", AsyncMock())
-        monkeypatch.setattr(
-            "marketplace.notify_subscribers_of_deactivation",
-            AsyncMock(),
-        )
-
-        result = await org_tools_module.update_org_tool(
-            "tool-1",
-            "org-1",
-            actor_id="u-1",
-            is_active=False,
-        )
-        assert result is not None
-        # Expect subscription UPDATE call.
-        subscription_calls = [c for c in pool.execute.call_args_list if "org_marketplace_subscriptions" in str(c)]
-        assert len(subscription_calls) == 1
-        assert "UPDATE org_marketplace_subscriptions SET is_active = FALSE" in str(subscription_calls[0])
-        assert "test-org/my_tool" in str(subscription_calls[0])
-
-    async def test_unpublish_cascades_to_subscriptions(self, monkeypatch):
-        """Setting publish_as_mcp=False on a published tool must deactivate subscriptions."""
-        pool = MagicMock()
-        row = self._make_row()
-        row["publish_as_mcp"] = True
-        updated_row = dict(row, publish_as_mcp=False)
-        pool.fetchrow = AsyncMock(side_effect=[row, updated_row, {"slug": "test-org"}])
-        pool.execute = AsyncMock()
-        monkeypatch.setattr(org_tools_module.base, "_pool", pool)
-        monkeypatch.setattr(org_tools_module.crud, "invalidate_org_tools_cache", AsyncMock())
-        monkeypatch.setattr(org_tools_module.crud, "invalidate_marketplace_cache", AsyncMock())
-        monkeypatch.setattr(org_tools_module.crud, "_record_event", AsyncMock())
-        monkeypatch.setattr(
-            "marketplace.notify_subscribers_of_deactivation",
-            AsyncMock(),
-        )
-
-        result = await org_tools_module.update_org_tool(
-            "tool-1",
-            "org-1",
-            actor_id="u-1",
-            publish_as_mcp=False,
-        )
-        assert result is not None
-        subscription_calls = [c for c in pool.execute.call_args_list if "org_marketplace_subscriptions" in str(c)]
-        assert len(subscription_calls) == 1
-        assert "UPDATE org_marketplace_subscriptions SET is_active = FALSE" in str(subscription_calls[0])
-
-    async def test_deactivate_already_inactive_skips_cascade(self, monkeypatch):
-        """No subscription cascade when is_active=False and row already is_active=False."""
+    async def test_deactivate_already_inactive_returns_row(self, monkeypatch):
+        """Setting is_active=False on an already-inactive row still succeeds."""
         pool = MagicMock()
         row = self._make_row()
         row["is_active"] = False
@@ -1015,7 +949,6 @@ class TestUpdateOrgTool:
         pool.execute = AsyncMock()
         monkeypatch.setattr(org_tools_module.base, "_pool", pool)
         monkeypatch.setattr(org_tools_module.crud, "invalidate_org_tools_cache", AsyncMock())
-        monkeypatch.setattr(org_tools_module.crud, "invalidate_marketplace_cache", AsyncMock())
         monkeypatch.setattr(org_tools_module.crud, "_record_event", AsyncMock())
 
         result = await org_tools_module.update_org_tool(
@@ -1025,20 +958,15 @@ class TestUpdateOrgTool:
             is_active=False,
         )
         assert result is not None
-        # No subscription UPDATE should have been issued.
-        subscription_calls = [c for c in pool.execute.call_args_list if "org_marketplace_subscriptions" in str(c)]
-        assert len(subscription_calls) == 0
 
     @pytest.mark.parametrize("price", [None, 0, 2500])
-    async def test_explicit_price_is_written_and_invalidates_price_cache(self, monkeypatch, price):
-        """None reverts to the platform default; the cached price must not survive the write."""
+    async def test_explicit_price_is_written(self, monkeypatch, price):
+        """None reverts to the platform default price."""
         pool = MagicMock()
         row = self._make_row()
         pool.fetchrow = AsyncMock(side_effect=[row, dict(row, base_price_usdc=price)])
         monkeypatch.setattr(org_tools_module.base, "_pool", pool)
         monkeypatch.setattr(org_tools_module.crud, "invalidate_org_tools_cache", AsyncMock())
-        invalidate_mock = AsyncMock()
-        monkeypatch.setattr(org_tools_module.crud, "invalidate_marketplace_cache", invalidate_mock)
         monkeypatch.setattr(org_tools_module.crud, "_record_event", AsyncMock())
 
         result = await org_tools_module.update_org_tool("tool-1", "org-1", actor_id="u-1", base_price_usdc=price)
@@ -1048,7 +976,6 @@ class TestUpdateOrgTool:
         update_sql, *update_params = pool.fetchrow.await_args_list[1].args
         assert "base_price_usdc = $1" in update_sql
         assert update_params[0] == price
-        invalidate_mock.assert_awaited_once()
 
     async def test_omitted_price_is_not_written(self, monkeypatch):
         pool = MagicMock()
@@ -1056,14 +983,11 @@ class TestUpdateOrgTool:
         pool.fetchrow = AsyncMock(side_effect=[row, dict(row, description="New")])
         monkeypatch.setattr(org_tools_module.base, "_pool", pool)
         monkeypatch.setattr(org_tools_module.crud, "invalidate_org_tools_cache", AsyncMock())
-        invalidate_mock = AsyncMock()
-        monkeypatch.setattr(org_tools_module.crud, "invalidate_marketplace_cache", invalidate_mock)
         monkeypatch.setattr(org_tools_module.crud, "_record_event", AsyncMock())
 
         await org_tools_module.update_org_tool("tool-1", "org-1", actor_id="u-1", description="New")
 
         assert "base_price_usdc" not in pool.fetchrow.await_args_list[1].args[0]
-        invalidate_mock.assert_not_awaited()
 
 
 # ─── get_org_tools_cached ────────────────────────────────────────────────────
@@ -1094,7 +1018,6 @@ class TestGetOrgToolsCached:
         cache._value = [tool]
         cache._expires = time.monotonic() + 9999
         monkeypatch.setattr(org_tools_module.base, "_pool", MagicMock())
-        monkeypatch.setattr("org_tools.cache.get_redis", lambda: None)
 
         result = await org_tools_module.get_org_tools_cached("org-cached")
         assert len(result) == 1
@@ -1121,8 +1044,6 @@ class TestGetOrgToolsCached:
                     "has_auth": False,
                     "timeout_seconds": 10,
                     "is_active": True,
-                    "publish_as_mcp": False,
-                    "marketplace_description": "",
                     "base_price_usdc": 0,
                     "schema_hash": "",
                     "last_schema_changed_at": None,
@@ -1133,7 +1054,6 @@ class TestGetOrgToolsCached:
         )
         org_tools_module._org_tool_caches.pop("org-miss", None)
         monkeypatch.setattr(org_tools_module.base, "_pool", pool)
-        monkeypatch.setattr("org_tools.cache.get_redis", lambda: None)
         monkeypatch.setattr("org_tools.cache.get_settings", lambda: MagicMock(org_tools_cache_ttl_seconds=60))
         monkeypatch.setattr("teardrop.cache.get_redis", lambda: None)
 
@@ -1161,7 +1081,6 @@ class TestGetOrgToolsCached:
         )
         org_tools_module._org_tool_caches.pop("org-negative", None)
         monkeypatch.setattr(org_tools_module.base, "_pool", pool)
-        monkeypatch.setattr("org_tools.cache.get_redis", lambda: None)
         monkeypatch.setattr("org_tools.cache.get_settings", lambda: MagicMock(org_tools_cache_ttl_seconds=60))
         monkeypatch.setattr("teardrop.cache.get_redis", lambda: None)
 
@@ -1173,47 +1092,3 @@ class TestGetOrgToolsCached:
         assert second[0].name == "late_tool"
         assert pool.fetch.await_count == 2
         org_tools_module._org_tool_caches.pop("org-negative", None)
-
-
-# ─── list_marketplace_tools ──────────────────────────────────────────────────
-
-
-@pytest.mark.anyio
-class TestListMarketplaceTools:
-    async def test_returns_empty_list(self, monkeypatch):
-        pool = MagicMock()
-        pool.fetch = AsyncMock(return_value=[])
-        org_tools_module.cache._marketplace_cache = None
-        monkeypatch.setattr(org_tools_module.base, "_pool", pool)
-        monkeypatch.setattr("org_tools.cache.get_settings", lambda: MagicMock(org_tools_cache_ttl_seconds=60))
-
-        result = await org_tools_module.list_marketplace_tools()
-        assert result == []
-
-    async def test_cache_lock_is_created(self):
-        import asyncio
-
-        lock = org_tools_module._get_marketplace_lock()
-        assert isinstance(lock, asyncio.Lock)
-        lock2 = org_tools_module._get_marketplace_lock()
-        assert lock is lock2
-
-
-# ─── invalidate_marketplace_cache ────────────────────────────────────────────
-
-
-@pytest.mark.anyio
-class TestInvalidateMarketplaceCache:
-    async def test_clears_in_process_cache(self):
-        org_tools_module.cache._marketplace_cache = [MagicMock()]
-        with patch("org_tools.cache.get_redis", return_value=None):
-            await org_tools_module.invalidate_marketplace_cache()
-        assert org_tools_module.cache._marketplace_cache is None
-
-    async def test_deletes_redis_key(self):
-        org_tools_module.cache._marketplace_cache = None
-        redis = MagicMock()
-        redis.delete = AsyncMock()
-        with patch("org_tools.cache.get_redis", return_value=redis):
-            await org_tools_module.invalidate_marketplace_cache()
-        redis.delete.assert_called_once_with("teardrop:marketplace:tools")

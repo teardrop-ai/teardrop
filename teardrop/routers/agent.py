@@ -17,7 +17,6 @@ from sse_starlette.sse import EventSourceResponse
 from agent.runtime_context import AgentRunContext, agent_run_context
 from agent.state import AgentState
 from billing import get_byok_platform_fee
-from marketplace import record_marketplace_tool_usage_many
 from teardrop.agent_event_loop import stream_graph_events
 from teardrop.agent_post_run import (
     calculate_run_cost,
@@ -28,9 +27,7 @@ from teardrop.agent_post_run import (
     schedule_run_finalizer,
 )
 from teardrop.agent_runtime import (
-    _compute_marketplace_earnings_allocations,
     _prepare_run_context,
-    _record_marketplace_earnings,
     _run_billing_gate,
 )
 from teardrop.agent_schemas import (
@@ -187,7 +184,6 @@ async def agent_run(
         graph = ctx.graph
         org_lc_tools = ctx.org_lc_tools
         org_tools_by_name = ctx.org_tools_by_name
-        mp_by_name = ctx.mp_by_name
         recalled = ctx.recalled
         llm_config = ctx.llm_config
         _org_name = ctx.org_name
@@ -196,8 +192,6 @@ async def agent_run(
         if body.tool_policy and body.tool_policy.exclude_names:
             excluded_tools = frozenset(_normalize_exclusion_name(name) for name in body.tool_policy.exclude_names)
         excluded_tools |= frozenset(ctx.persisted_excluded_tools)
-        if getattr(ctx, "is_promotional_credit", False):
-            excluded_tools |= frozenset(ctx.mp_by_name)
 
         initial_state = AgentState(
             messages=[HumanMessage(content=body.message)],
@@ -240,10 +234,8 @@ async def agent_run(
 
         asyncio.create_task(detect_implicit_correction(org_id, scoped_thread_id, body.message))
 
-        is_promotional_credit = bool(getattr(ctx, "is_promotional_credit", False))
-
         async def _finalize_run(*, require_work: bool) -> list[dict[str, str]]:
-            """Record usage, settle, and pay authors; returns the settlement/usage SSE frames.
+            """Record usage and settle; returns the settlement/usage SSE frames.
 
             ``require_work`` (cancelled runs) skips billing when nothing billable was checkpointed.
             """
@@ -334,12 +326,6 @@ async def agent_run(
             # ── Settlement / credit debit (after usage recorded) ─────────────
             delegation_spend = usage_data.get("delegation_spend_usdc", 0)
 
-            earnings_allocations = await _compute_marketplace_earnings_allocations(
-                mp_by_name=mp_by_name,
-                tool_names_used=usage_data.get("billable_tool_names", []),
-                caller_org_id=org_id,
-                is_promotional_credit=is_promotional_credit,
-            )
             _settlement_result: dict[str, Any] = {}
             async for _sse in dispatch_settlement(
                 billing=billing,
@@ -352,21 +338,8 @@ async def agent_run(
                 principal_id=user_id,
                 run_id=run_id,
                 result=_settlement_result,
-                earnings_allocations=earnings_allocations,
             ):
                 events.append(_sse)
-            marketplace_stats_billable = _settlement_result.get("marketplace_stats_billable", False) and not is_promotional_credit
-
-            # ── Record marketplace tool earnings + usage stats ───────────────
-            # Both are gated on ``marketplace_stats_billable`` (True only after a
-            # confirmed credit debit or confirmed x402 settlement). Recording
-            # earnings before settlement succeeds would credit tool authors for
-            # runs the caller never actually paid for.
-            if marketplace_stats_billable:
-                await _record_marketplace_earnings(allocations=earnings_allocations)
-                billable_tool_names = usage_data.get("billable_tool_names", [])
-                if isinstance(billable_tool_names, list):
-                    asyncio.create_task(record_marketplace_tool_usage_many([str(name) for name in billable_tool_names]))
 
             events.append(
                 _sse_event(

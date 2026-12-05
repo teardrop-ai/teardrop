@@ -108,32 +108,6 @@ async def test_settle_billing_debits_on_success():
     assert result is response
 
 
-@pytest.mark.asyncio
-async def test_settle_billing_credit_community_tool_records_author_earnings():
-    gateway = MCPGatewayMiddleware(app=MagicMock())
-    request = MagicMock()
-    request.state = MagicMock(spec=[])
-    response = MagicMock()
-    pending = ("caller-org", 5_000, "acme/weather", "req-1")
-
-    with (
-        patch("billing.debit_credit", new_callable=AsyncMock, return_value=(True, 5_000)),
-        patch.object(gateway, "_record_mcp_outcome", new_callable=AsyncMock),
-        patch("marketplace.get_marketplace_tool_by_name", new=AsyncMock(return_value={"org_id": "author-org"})),
-        patch("marketplace.record_tool_call_earnings", new=AsyncMock()) as earnings_mock,
-        patch("marketplace.record_marketplace_tool_usage_many", new=AsyncMock()),
-    ):
-        await gateway._settle_billing(request, pending, response, execution_failed=False)
-        await asyncio.sleep(0)
-
-    earnings_mock.assert_awaited_once_with(
-        author_org_id="author-org",
-        caller_org_id="caller-org",
-        tool_name="weather",
-        total_cost_usdc=5_000,
-    )
-
-
 def _assert_withheld(result, req_id: str) -> None:
     body = json.loads(result.body)
     assert result.status_code == 200
@@ -149,7 +123,7 @@ def _stub_402_body():
 
 
 @pytest.mark.asyncio
-async def test_settle_billing_x402_rejected_skips_earnings(_stub_402_body):
+async def test_settle_billing_x402_rejected_withholds_and_fails(_stub_402_body):
     gateway = MCPGatewayMiddleware(app=MagicMock())
     request = MagicMock()
     request.state = MagicMock()
@@ -163,19 +137,17 @@ async def test_settle_billing_x402_rejected_skips_earnings(_stub_402_body):
             "billing.settle_payment",
             new=AsyncMock(return_value=BillingResult(verified=True, settled=False, error="rejected")),
         ) as settle_mock,
-        patch("marketplace.get_marketplace_tool_by_name", new=AsyncMock()) as get_tool_mock,
         patch.object(gateway, "_record_mcp_outcome") as record_mock,
     ):
         result = await gateway._settle_billing(request, pending, response, execution_failed=False)
 
     settle_mock.assert_awaited_once()
-    get_tool_mock.assert_not_called()
     record_mock.assert_called_once_with(request, "org-1", "acme/test_tool", 100, "x402", "failed")
     _assert_withheld(result, "req-1")
 
 
 @pytest.mark.asyncio
-async def test_settle_billing_x402_success_records_earnings():
+async def test_settle_billing_x402_success_settles_and_records_outcome():
     gateway = MCPGatewayMiddleware(app=MagicMock())
     request = MagicMock()
     request.state = MagicMock()
@@ -188,15 +160,11 @@ async def test_settle_billing_x402_success_records_earnings():
             "billing.settle_payment",
             new=AsyncMock(return_value=BillingResult(verified=True, settled=True, tx_hash="0xabc")),
         ) as settle_mock,
-        patch("marketplace.get_marketplace_tool_by_name", new=AsyncMock(return_value={"org_id": "author-org"})),
-        patch("marketplace.record_tool_call_earnings", new=AsyncMock()),
-        patch("teardrop.mcp_gateway._settlement.asyncio.create_task") as create_task_mock,
         patch.object(gateway, "_record_mcp_outcome") as record_mock,
     ):
         result = await gateway._settle_billing(request, pending, response, execution_failed=False)
 
     settle_mock.assert_awaited_once()
-    assert create_task_mock.call_count == 2
     record_mock.assert_called_once_with(request, "org-1", "acme/test_tool", 100, "x402", "settled", "0xabc")
     assert result is response
 
@@ -282,7 +250,6 @@ async def test_billing_gate_x402_returns_pending_tuple():
 
     settings = MagicMock()
     settings.mcp_billing_enabled = True
-    settings.marketplace_enabled = False
     settings.x402_payer_daily_spend_limit_usdc = 5_000_000
 
     with (
@@ -302,35 +269,18 @@ async def test_billing_gate_x402_returns_pending_tuple():
     verify_mock.assert_not_called()
 
 
-@pytest.mark.asyncio
-async def test_x402_auth_rejects_community_tool_before_payment():
-    """Community tools are credit-only: no x402 challenge, verify, or nonce claim."""
-    gateway = MCPGatewayMiddleware(app=MagicMock())
-    body = b'{"jsonrpc":"2.0","id":"req-2","method":"tools/call","params":{"name":"acme/tool"}}'
-    request = _gate_request(body, is_x402=False, org_id=None)
-
-    with patch("billing.verify_payment", new=AsyncMock()) as verify_mock:
-        result = await gateway._handle_x402_auth(request)
-
-    assert result.status_code == 401
-    assert json.loads(result.body)["error"]["code"] == -32001
-    assert "Bearer" in result.headers["WWW-Authenticate"]
-    verify_mock.assert_not_called()
-
-
-async def _run_credit_gate(name: str, *, row, meta=None, cost=500, org_id="org-1"):
+async def _run_credit_gate(name: str, *, meta=None, cost=500, org_id="org-1"):
     gateway = MCPGatewayMiddleware(app=MagicMock())
     params = {"name": name, **({"_meta": meta} if meta is not None else {})}
     body = json.dumps({"jsonrpc": "2.0", "id": "req-3", "method": "tools/call", "params": params}).encode()
     request = _gate_request(body, is_x402=False, org_id=org_id)
-    settings = MagicMock(mcp_billing_enabled=True, onboarding_credit_enabled=False, marketplace_enabled=True)
+    settings = MagicMock(mcp_billing_enabled=True, onboarding_credit_enabled=False)
     verify = AsyncMock(return_value=BillingResult(verified=True))
     with (
         patch("teardrop.mcp_gateway._payment_gate.get_settings", return_value=settings),
         patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={})),
         patch("billing.get_current_pricing", new=AsyncMock(return_value=None)),
         patch("billing.resolve_tool_cost", new=AsyncMock(return_value=cost)),
-        patch("marketplace.get_marketplace_tool_by_name", new=AsyncMock(return_value=row)),
         patch("billing.verify_credit", new=verify),
     ):
         result = await gateway._billing_gate(request)
@@ -338,24 +288,12 @@ async def _run_credit_gate(name: str, *, row, meta=None, cost=500, org_id="org-1
 
 
 @pytest.mark.asyncio
-async def test_billing_gate_credit_community_tool_verifies_credit():
-    result, verify = await _run_credit_gate("acme/tool", row={"org_id": "author-org"})
+async def test_billing_gate_credit_accepts_qualified_tool():
+    """Qualified tool names still route through the credit gate and verify credit."""
+    result, verify = await _run_credit_gate("acme/tool")
 
     assert result == ("org-1", 500, "acme/tool", "req-3")
     verify.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("row", "status", "code"),
-    [(None, 404, -32601), ({"org_id": "org-1"}, 403, -32005)],
-)
-async def test_billing_gate_credit_rejects_unknown_or_self_owned_community_tool(row, status, code):
-    result, verify = await _run_credit_gate("acme/tool", row=row)
-
-    assert result.status_code == status
-    assert json.loads(result.body)["error"]["code"] == code
-    verify.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -364,7 +302,7 @@ async def test_billing_gate_credit_rejects_unknown_or_self_owned_community_tool(
     [(499, 402, -32004), (-1, 400, -32602), ("500", 400, -32602), (True, 400, -32602), (1.5, 400, -32602)],
 )
 async def test_billing_gate_credit_enforces_max_cost_before_verify(cap, status, code):
-    result, verify = await _run_credit_gate("get_price", row=None, meta={"teardrop/max_cost_usdc": cap})
+    result, verify = await _run_credit_gate("get_price", meta={"teardrop/max_cost_usdc": cap})
 
     assert result.status_code == status
     assert json.loads(result.body)["error"]["code"] == code
@@ -373,7 +311,7 @@ async def test_billing_gate_credit_enforces_max_cost_before_verify(cap, status, 
 
 @pytest.mark.asyncio
 async def test_billing_gate_credit_max_cost_equal_to_price_passes():
-    result, verify = await _run_credit_gate("get_price", row=None, meta={"teardrop/max_cost_usdc": 500})
+    result, verify = await _run_credit_gate("get_price", meta={"teardrop/max_cost_usdc": 500})
 
     assert result == ("org-1", 500, "get_price", "req-3")
     verify.assert_awaited_once()
@@ -384,7 +322,7 @@ async def test_billing_gate_x402_rejects_payer_over_daily_cap():
     gateway = MCPGatewayMiddleware(app=MagicMock())
     body = b'{"jsonrpc":"2.0","id":"req-cap","method":"tools/call","params":{"name":"get_price"}}'
     request = _gate_request(body, is_x402=True, org_id=None)
-    settings = MagicMock(mcp_billing_enabled=True, marketplace_enabled=False)
+    settings = MagicMock(mcp_billing_enabled=True)
     settings.x402_payer_daily_spend_limit_usdc = 5_000_000
 
     with (
@@ -409,7 +347,7 @@ async def test_billing_gate_x402_rejects_missing_verified_payer():
     body = b'{"jsonrpc":"2.0","id":"req-payer","method":"tools/call","params":{"name":"get_price"}}'
     request = _gate_request(body, is_x402=True, org_id=None)
     request.state.x402_billing = BillingResult(payer="")
-    settings = MagicMock(mcp_billing_enabled=True, marketplace_enabled=False)
+    settings = MagicMock(mcp_billing_enabled=True)
 
     with (
         patch("teardrop.mcp_gateway._payment_gate.get_settings", return_value=settings),
@@ -456,7 +394,7 @@ async def test_billing_gate_mpp_skips_post_payment_refusals():
 
     gateway = MCPGatewayMiddleware(app=MagicMock())
     request = _mpp_gate_request()
-    settings = MagicMock(mcp_billing_enabled=True, marketplace_enabled=False)
+    settings = MagicMock(mcp_billing_enabled=True)
     settings.x402_payer_daily_spend_limit_usdc = 5_000_000
 
     with (
@@ -485,7 +423,6 @@ async def test_billing_gate_credit_path_still_verifies():
 
     settings = MagicMock()
     settings.mcp_billing_enabled = True
-    settings.marketplace_enabled = False
 
     with (
         patch("teardrop.mcp_gateway._payment_gate.get_settings", return_value=settings),
@@ -551,7 +488,6 @@ async def test_mcp_credit_recovery_persists_charge_before_enqueue():
         patch("teardrop.usage.record_mcp_call_event", new_callable=AsyncMock),
         patch("billing.charges.record_charge", new=AsyncMock(side_effect=_charge)) as charge_mock,
         patch("billing.settlement.enqueue_failed_settlement", new=AsyncMock(side_effect=_enqueue)) as enqueue_mock,
-        patch("marketplace.get_marketplace_tool_by_name", new=AsyncMock(return_value={"org_id": "author-org"})),
     ):
         await gateway._settle_billing(request, ("org-1", 100, "acme/tool", "req-1"), MagicMock())
 
@@ -561,9 +497,6 @@ async def test_mcp_credit_recovery_persists_charge_before_enqueue():
     args = enqueue_mock.await_args.args
     assert args[0] == args[2] == "call-1"
     assert enqueue_mock.await_args.kwargs["charge_id"] == charge_id_for("mcp", "call-1")
-    assert enqueue_mock.await_args.kwargs["earnings_allocations"] == [
-        {"author_org_id": "author-org", "caller_org_id": "org-1", "tool_name": "tool", "total_cost_usdc": 100}
-    ]
 
 
 @pytest.mark.asyncio

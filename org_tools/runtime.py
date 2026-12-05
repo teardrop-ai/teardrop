@@ -202,13 +202,6 @@ def _build_langchain_tool(
             except Exception:  # pragma: no cover
                 logger.debug("sentry capture failed in MCP failure path", exc_info=True)
 
-            try:
-                from marketplace import auto_deactivate_tool_for_health  # noqa: PLC0415
-
-                await auto_deactivate_tool_for_health(tool.id)
-            except Exception:  # pragma: no cover
-                logger.warning("auto_deactivate_tool_for_health failed tool_id=%s", tool.id, exc_info=True)
-
         return build_mcp_backed_tool(
             _load_server,
             tool.mcp_tool_name or tool.name,
@@ -324,7 +317,7 @@ async def _on_webhook_failure(
     *,
     status_code: int | None = None,
 ) -> None:
-    """Centralised failure side-effects: audit, breaker, sentry, deactivation."""
+    """Centralised failure side-effects: audit, breaker, sentry."""
     from tools.health import record_failure
 
     detail: dict[str, Any] = {"error_type": error_type, "host_hash": host_hash}
@@ -361,13 +354,6 @@ async def _on_webhook_failure(
                 )
         except Exception:  # pragma: no cover
             logger.debug("sentry capture failed in _on_webhook_failure", exc_info=True)
-
-        try:
-            from marketplace import auto_deactivate_tool_for_health
-
-            await auto_deactivate_tool_for_health(tool_id)
-        except Exception:  # pragma: no cover
-            logger.warning("auto_deactivate_tool_for_health failed tool_id=%s", tool_id, exc_info=True)
 
 
 async def _load_org_tools_uncached(org_id: str) -> list[OrgTool]:

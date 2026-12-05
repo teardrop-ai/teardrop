@@ -788,7 +788,7 @@ class Settings(BaseSettings):
         description=(
             "Persist per-tool-call telemetry (latency, success, error_class) to the "
             "tool_call_events table after each run. Foundation data for future ML "
-            "classifiers and the marketplace reputation rollup; never gates billing."
+            "classifiers; never gates billing."
         ),
     )
 
@@ -959,51 +959,6 @@ class Settings(BaseSettings):
         ),
     )
 
-    # ── Marketplace (paid MCP tool hosting + author revenue share) ─────────────
-    marketplace_enabled: bool = Field(default=False, description="Enable the paid MCP tool marketplace")
-    marketplace_catalog_url: str = Field(
-        default="",
-        description="Public URL of the marketplace catalog (used in subscriber notification emails).",
-    )
-    marketplace_default_revenue_share_bps: int = Field(
-        default=7000,
-        description="Default author revenue share in basis points (7000 = 70%)",
-    )
-    marketplace_minimum_withdrawal_usdc: int = Field(
-        default=100_000,
-        description="Minimum withdrawal amount in atomic USDC (100000 = $0.10)",
-    )
-    marketplace_withdrawal_cooldown_seconds: int = Field(
-        default=3600,
-        description="Minimum seconds between withdrawal requests per org",
-    )
-    marketplace_settlement_cdp_account: str = Field(
-        default="td-marketplace",
-        description="CDP account name for the marketplace settlement pool wallet",
-    )
-    marketplace_settlement_chain_id: int = Field(
-        default=84532,
-        description="EIP-155 chain ID for marketplace settlements (84532=Base Sepolia, 8453=Base)",
-    )
-    marketplace_auto_sweep_enabled: bool = Field(
-        default=False,
-        description="Enable background task to auto-process withdrawals for qualifying orgs",
-    )
-    marketplace_sweep_interval_seconds: int = Field(
-        default=86400,
-        description="Interval in seconds between marketplace auto-sweep runs (default: 24h)",
-    )
-    reputation_rollup_enabled: bool = Field(
-        default=False,
-        description=(
-            "Enable background task that recomputes marketplace_tool_call_stats "
-            "reputation_score/total_failures/total_latency_ms from tool_call_events."
-        ),
-    )
-    reputation_rollup_interval_seconds: int = Field(
-        default=3600,
-        description="Interval in seconds between reputation rollup passes (default: 1h)",
-    )
     scheduled_runs_enabled: bool = Field(
         default=False,
         description="Enable unattended scheduled agent runs for authenticated orgs.",
@@ -1088,33 +1043,18 @@ class Settings(BaseSettings):
         description="Maximum length of a rendered event-trigger prompt after payload interpolation.",
     )
 
-    marketplace_max_sweep_retries: int = Field(
-        default=5,
-        description=(
-            "Max sweep attempts per withdrawal before marking it 'exhausted'. "
-            "Backoff: min(2^attempt * 60s, 86400s). Matches settlement_max_retries default."
-        ),
-    )
-    marketplace_tx_confirm_timeout_seconds: int = Field(
+    usdc_tx_confirm_timeout_seconds: int = Field(
         default=90,
         description=(
-            "Seconds to wait for an on-chain transaction receipt after CDP transfer. "
+            "Seconds to wait for an on-chain transaction receipt after a USDC transfer. "
             "Base L2 blocks normally in ~2s, but under network congestion mainnet txs "
             "can sit in the mempool for 60–90s. 90s provides a comfortable margin for "
-            "production (45 polling attempts at 2s intervals) while keeping withdrawal "
-            "latency reasonable."
-        ),
-    )
-    marketplace_settlement_warn_threshold_usdc: int = Field(
-        default=5_000_000,
-        description=(
-            "Log an ERROR after each sweep cycle when the settlement wallet USDC "
-            "balance falls below this threshold (atomic units; 5_000_000 = $5.00)."
+            "production (45 polling attempts at 2s intervals)."
         ),
     )
     rate_limit_mcp_rpm: int = Field(
         default=30,
-        description="Per-user rate limit for MCP marketplace tool calls (requests per minute)",
+        description="Per-user rate limit for MCP tool calls (requests per minute)",
     )
 
     # ── MCP Gateway (auth / billing / x402) ───────────────────────────────────

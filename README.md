@@ -19,43 +19,25 @@ Agents can discover opt-in specialists with the zero-cost `discover_agents` tool
 
 For the full protocol specification, environment variables, allowlists, and billing event payloads, see [docs/a2a-delegation.md](docs/a2a-delegation.md).
 
-### Platform Tool Marketplace
+### Platform Tools
 
-Teardrop exposes 31 caller-facing built-in, metered tools through the marketplace catalog. Callers can invoke them:
+Teardrop exposes 31 caller-facing built-in, metered tools. Callers can invoke them:
 - Via the **MCP gateway** at `GET /tools/mcp` (direct tool invocation, billed per call).
 - As **tools called during agent runs** (via `POST /agent/run` when the agent decides to use them; billed in the run's usage cost).
 
 For the complete list of tools, detailed descriptions, and their per-call prices, please refer to the [docs/tools-catalog.md](docs/tools-catalog.md).
 
-Enable with `MARKETPLACE_ENABLED=true`. When enabled, tools appear in `GET /marketplace/catalog` with `qualified_name = "platform/{tool_name}"` and `tool_type = "platform"`. Catalog discovery supports `category` filtering, `sort=popularity`, single-tool detail pages, an author index at `GET /marketplace/authors`, author profiles, LLM-friendly discovery at `GET /marketplace/llms.txt`, and current effective prices at `GET /marketplace/quote?tool={qualified_name}`. The public catalog is the complete active published inventory for an author; authenticated agents can inspect their current org inventory at `GET /agent/tools`. The author index reports active published authors and aggregate call counts, then links clients to the existing author profile for tool details; it is not a list of remote A2A delegation URLs. Aggregate quality metrics are available at `GET /.well-known/reputation.json`. Marketplace authors can register external MCP servers and publish discovered tools as listings via `POST /marketplace/import/preview` and `POST /marketplace/import/publish` (organization admins or org-bound machine credentials).
+The `/tools/mcp` surface lists platform tools (bare names, payable with x402 or credit), each entry carrying structured `_meta["teardrop/price"]`; the older `/mcp/v1` surface was removed at its 2026-10-29 sunset. The listed price always equals the billed price, and `0` means free. See [docs/tools-catalog.md](docs/tools-catalog.md) for the metadata contract.
 
-MCP `tools/list` includes an observed-quality description for LLM clients and structured `_meta["teardrop/reputation"]` for programmatic clients when a tool has call history. The `/tools/mcp` surface lists platform tools (bare names, payable with x402 or credit) and published org tools (`{org_slug}/{tool_name}`, Bearer and credit only, listed only to Bearer callers), each with `_meta["teardrop/price"]`; the older `/mcp/v1` surface was removed at its 2026-10-29 sunset. Catalog `cost_usdc` always equals the billed price on every surface; community tools with no author price use the platform default, and `0` means free. See [docs/tools-catalog.md](docs/tools-catalog.md) for the metadata contract.
+Agent-owned webhook tools can be registered through `POST /tools`.
 
-Organizations can optionally publish one remote A2A endpoint in the public directory with `PUT /marketplace/agent-registration`, using an organization admin or an org-bound client-credentials token. Teardrop accepts HTTPS base URLs only, SSRF-checks them, discovers the remote Agent Card, and requires the `/message:send` endpoint used by the A2A client. The registry is separate from the outbound delegation allowlist: publishing makes an endpoint discoverable but does not authorize calls to it. `GET /marketplace/agents` lists opted-in endpoints with reputation metrics only after five distinct calling organizations; self-traffic, local failures, and ambiguous `possibly_delivered` outcomes are excluded. Its additive `registered_at` field is only a recency signal for new entrants and does not attest to quality or ownership. This machine-credential path covers endpoint registration and MCP tool publishing; withdrawal of earnings requires an organization admin or the owning SIWE wallet of a machine-provisioned organization.
-
-Agent-owned webhook tools can be registered through `POST /tools`. Machine-provisioned organizations configure marketplace payouts through `POST /marketplace/author-config` with their owning SIWE wallet; the wallet is pinned to that identity unless an organization admin configures a treasury wallet. Author earnings recording no longer requires a payout configuration; self-calls remain excluded. Publishing new marketplace tools and requesting withdrawals still require a configured settlement wallet. Earnings recording remains best-effort, not a durable settlement-linked guarantee.
-
-Platform tools are always available during agent runs, are not subscribable via `POST /marketplace/subscriptions`, and incur their marketplace prices (in addition to token costs). Per-org pricing overrides are supported via `POST /admin/pricing/tools`; for agent runs, `tool_pricing_overrides` takes precedence over marketplace catalog prices when both exist for the same tool.
-
-Marketplace subscriptions are **agent-run pins**, not recurring payment plans or
-direct MCP access grants. Pinning selects a community tool for the org's
-`/agent/run` tool set; direct `/tools/mcp` calls do not require a pin and retain
-their authentication and billing requirements. In `/agent/tools`, the legacy
-`access_mode="subscribed"` means pinned, while `"included"` means no marketplace
-pin is needed, not free. Pins and inventory do not guarantee execution; see
-[agent-run pins vs direct tool calls](docs/api-reference.md#agent-run-pins-vs-direct-tool-calls).
-
-### Marketplace Settlement & USDC Sweeping
-
-Organizations can monetize their agents via a Marketplace. Withdrawals claim pending author earnings before sending USDC through Coinbase Developer Platform (CDP) to the configured settlement wallet. Confirmed transfers become `settled`; confirmed on-chain reverts release the earnings. Submission errors and unavailable confirmations remain `in_flight`, with earnings held to prevent automatic repayment. The sweep loop settles or releases `in_flight` withdrawals that recorded a transaction hash once that transaction is finalized and matches the claimed USDC transfer; operators must establish the chain outcome before resetting any other ambiguous withdrawal.
-
-Auto-sweep is configured via `MARKETPLACE_AUTO_SWEEP_ENABLED` and related `MARKETPLACE_*` settings (see [docs/configuration.md](docs/configuration.md)). Admin APIs: `POST /admin/marketplace/sweep` (manual sweep) and `GET /admin/marketplace/settlement-balance`.
+Platform tools are always available during agent runs and incur their per-call prices (in addition to token costs). Per-org pricing overrides are supported via `POST /admin/pricing/tools`; for agent runs, `tool_pricing_overrides` takes precedence over the platform-tool price when both exist for the same tool.
 
 ### Verified-Email Onboarding Credit
 
-Teardrop can grant a small prepaid credit balance to newly verified organizations so a first agent run is possible without immediately setting up a wallet or card. This is **disabled by default** (`ONBOARDING_CREDIT_ENABLED=false`) and is intended only as a conversion aid, not as a source of withdrawable marketplace earnings.
+Teardrop can grant a small prepaid credit balance to newly verified organizations so a first agent run is possible without immediately setting up a wallet or card. This is **disabled by default** (`ONBOARDING_CREDIT_ENABLED=false`) and is intended only as a conversion aid.
 
-The grant is awarded after a user consumes a single-use email verification token (`GET /auth/verify-email`). Token consumption, marking the user verified, and enqueueing eligibility are committed atomically; the grant is idempotent and retried by a background worker until it succeeds. Promotional credit can be used for platform tools, org webhook tools, MCP tools, and the base agent run cost, but **cannot** call marketplace author tools. A real top-up (Stripe, on-chain USDC, admin top-up, or refund) converts the org to normal credit status and removes the marketplace restriction. x402-paid SIWE calls are unaffected.
+The grant is awarded after a user consumes a single-use email verification token (`GET /auth/verify-email`). Token consumption, marking the user verified, and enqueueing eligibility are committed atomically; the grant is idempotent and retried by a background worker until it succeeds. Promotional credit can be used for platform tools, org webhook tools, MCP tools, and the base agent run cost, but **cannot** fund agent delegation. A real top-up (Stripe, on-chain USDC, admin top-up, or refund) converts the org to normal credit status and lifts that restriction. x402-paid SIWE calls are unaffected.
 
 Check `GET /billing/balance` after verification to see the granted balance. See [docs/configuration.md](docs/configuration.md) for the `ONBOARDING_CREDIT_*` settings.
 
@@ -479,7 +461,7 @@ The official listing is `io.github.HASAVAGE/teardrop` at `https://api.teardrop.d
 
 Teardrop provides interactive visual API explorers via OpenAPI at `/docs` (Swagger UI) and `/redoc` (ReDoc UI).
 
-For a complete tabular list of all endpoints across Core, Auth, Billing, Marketplace, Wallets, Admin, Custom Tools, Memory, MCP Federation, and A2A Delegation surfaces, consult the [docs/api-reference.md](docs/api-reference.md) guide.
+For a complete tabular list of all endpoints across Core, Auth, Billing, Wallets, Admin, Custom Tools, Memory, MCP Federation, and A2A Delegation surfaces, consult the [docs/api-reference.md](docs/api-reference.md) guide.
 
 ---
 
@@ -531,12 +513,11 @@ Set `DATABASE_URL` to your Neon connection string. Plain `postgresql://` is pref
 teardrop/
   app.py              # FastAPI app, lifespan, middleware, background workers, router registration
   main.py             # Compatibility entrypoint (re-exports teardrop.app)
-  routers/            # APIRouter modules (agent.py, billing.py, marketplace/, auth.py, system.py, discovery.py, admin/, org/, …)
+  routers/            # APIRouter modules (agent.py, billing.py, auth.py, system.py, discovery.py, admin/, org/, …)
   config.py           # Settings via pydantic-settings (reads .env)
   auth.py             # RS256 JWT & refresh tokens (email, client_credentials, SIWE)
   users/              # Org + User models, CRUD, PBKDF2-SHA256 password hashing
   billing/            # x402 billing layer, pricing, invoice queries, credit system
-  marketplace/        # Marketplace catalog, earnings, reputation, subscriptions, withdrawals
   mcp_client/         # Per-org MCP client: CRUD, session pool, tool discovery
   org_tools/          # Per-org custom webhook tools: CRUD, caching, execution
   memory.py           # Per-org pgvector memory: LLM extraction, recall, CRUD
@@ -561,9 +542,9 @@ For the complete architectural design, execution flow state diagrams, SSE stream
 
 ## Coinbase Developer Platform Integration
 
-Teardrop can provision per-org USDC wallets via Coinbase Developer Platform (CDP) for receiving delegation payments and marketplace earnings. This requires a CDP account ([cdp.coinbase.com](https://cdp.coinbase.com)) and an API key with `wallet:create` permission (Key ID, Key Secret, and Wallet Secret). Configure via the `AGENT_WALLET_*` and `CDP_*` environment variables (see [docs/configuration.md](docs/configuration.md)). CDP charges $0.005 per operation; the free tier includes 5,000 ops/month.
+Teardrop can provision per-org USDC wallets via Coinbase Developer Platform (CDP) for receiving delegation payments. This requires a CDP account ([cdp.coinbase.com](https://cdp.coinbase.com)) and an API key with `wallet:create` permission (Key ID, Key Secret, and Wallet Secret). Configure via the `AGENT_WALLET_*` and `CDP_*` environment variables (see [docs/configuration.md](docs/configuration.md)). CDP charges $0.005 per operation; the free tier includes 5,000 ops/month.
 
-Each org can hold one wallet per chain (e.g., Base Sepolia testnet, Base mainnet). Wallets auto-receive delegation payments and MCP marketplace earnings.
+Each org can hold one wallet per chain (e.g., Base Sepolia testnet, Base mainnet). Wallets auto-receive delegation payments.
 
 ---
 

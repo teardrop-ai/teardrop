@@ -26,9 +26,6 @@ def register_routers(app: FastAPI) -> None:
         billing,
         discovery,
         labeling,
-        marketplace,
-        marketplace_agents,
-        marketplace_import,
         scorecards,
         system,
         usage,
@@ -62,6 +59,3 @@ def register_routers(app: FastAPI) -> None:
     app.include_router(org_llm_config.router)
     app.include_router(org_principals.router)
     app.include_router(admin.router)
-    app.include_router(marketplace.router)
-    app.include_router(marketplace_import.router)
-    app.include_router(marketplace_agents.router)

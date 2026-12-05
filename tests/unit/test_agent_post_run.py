@@ -339,9 +339,6 @@ async def test_credit_failure_links_retry_to_failed_charge():
         patch.object(agent_post_run, "record_charge", AsyncMock(return_value="charge-1")) as charge,
         patch.object(agent_post_run, "enqueue_failed_settlement", AsyncMock()) as enqueue,
     ):
-        allocations = [
-            {"author_org_id": "author-org", "caller_org_id": "org-1", "tool_name": "weather", "total_cost_usdc": 1_000}
-        ]
         await _drain(
             agent_post_run.dispatch_settlement(
                 billing=SimpleNamespace(verified=True, billing_method="credit", payer=""),
@@ -354,7 +351,6 @@ async def test_credit_failure_links_retry_to_failed_charge():
                 principal_id="user-1",
                 run_id="run-1",
                 result={},
-                earnings_allocations=allocations,
             )
         )
 
@@ -362,7 +358,6 @@ async def test_credit_failure_links_retry_to_failed_charge():
     assert enqueue.await_args.kwargs == {
         "principal_id": "user-1",
         "charge_id": "charge-1",
-        "earnings_allocations": allocations,
     }
 
 

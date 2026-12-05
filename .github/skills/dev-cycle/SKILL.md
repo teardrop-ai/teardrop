@@ -20,7 +20,7 @@ Use existing repo skills instead of recreating them:
 - coordinator-only `repo-researcher` for durable GPT-Researcher reports that pass the future-value gate
 - `speedy-coder` for implementation
 - `ruthless-critic-verifier` for strict review
-- `teardrop-domain-invariants` when billing, marketplace, MCP, A2A, Stripe, or SSRF paths are involved
+- `teardrop-domain-invariants` when billing, pricing, MCP, A2A, Stripe, or SSRF paths are involved
 - `teardrop-eval-harness` when tool behavior, planner behavior, pricing, latency, or cost may change
 
 ## Operating Rules
@@ -38,7 +38,7 @@ Maintain these fields in `/memories/session/` and update only the fields needed 
 
 ```text
 task: original user request
-domain_flags: touched domains such as billing, agent, marketplace, org_tools, mcp_client, teardrop_api, tests
+domain_flags: touched domains such as billing, agent, org_tools, mcp_client, teardrop_api, tests
 affected_files: up to 10 likely files
 research_summary: <= 500 tokens
 plan_ref: /memories/session/plan.md
@@ -122,7 +122,7 @@ Plan requirements:
 - 400-800 tokens (target), optimized for handoff to an execution agent; may exceed only if a blocking finding requires it
 
 Versioning checkpoint (lightweight):
-- Ask: "Does this cycle change the public API, agent behavior, marketplace contract, or billing semantics?"
+- Ask: "Does this cycle change the public API, agent behavior, tool-pricing contract, or billing semantics?"
 - If yes, set `version_relevant: true` and record the highest required `version_bump_kind` (major/minor/patch).
 - Do NOT edit `teardrop/_meta.py` or run `scripts.export_api_spec` inside the dev-cycle. Version bumps are applied once at the release boundary after chained cycles complete.
 
@@ -146,7 +146,7 @@ Actions:
 
 If the touched area includes:
 - billing or pricing: preserve atomic USDC BIGINT handling and routing by `auth_method` and `billing_method`
-- marketplace or tools: preserve tool-cost precedence and platform-vs-org distinctions
+- tools: preserve tool-cost precedence and platform-vs-org distinctions
 - MCP, A2A, or webhooks: preserve SSRF checks and org scoping
 
 ## Phase 5: VERIFY
@@ -169,7 +169,7 @@ Always check:
 - `README.md` and `docs/` updated where behavior, configuration, or contracts changed
 
 Additional checks by domain:
-- billing, Stripe, x402, credits, marketplace, MCP, A2A, SSRF: load `teardrop-domain-invariants`
+- billing, Stripe, x402, credits, pricing, MCP, A2A, SSRF: load `teardrop-domain-invariants`
 - tool behavior, planner behavior, pricing, latency, or cost changes: load `teardrop-eval-harness`
 
 Release-boundary versioning check:
@@ -201,7 +201,6 @@ If BLOCK:
 
 Load `teardrop-domain-invariants` when the task touches:
 - `billing/`
-- `marketplace/`
 - `mcp_client/`
 - `org_tools/`
 - `teardrop/mcp_gateway/`

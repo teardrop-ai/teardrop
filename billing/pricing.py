@@ -10,6 +10,7 @@ import logging
 import time
 from decimal import ROUND_CEILING, Decimal
 
+import billing.platform_pricing as _platform_pricing
 from billing.context import _get_pool, _has_pool
 from billing.models import PricingRule
 from teardrop.cache import TTLCache, get_redis
@@ -234,27 +235,22 @@ async def resolve_tool_cost(
     tool_name: str,
     overrides: dict[str, int],
     default_cost: int,
-    marketplace_enabled: bool,
 ) -> int:
-    """Resolve the per-call cost for a tool."""
+    """Resolve the per-call cost for a tool.
+
+    Precedence: admin override → platform tool price → default cost.
+    """
     if tool_name in overrides:
         return overrides[tool_name]
 
-    # Qualified marketplace tools ({org_slug}/{tool_name}) must be checked
-    # BEFORE the MCP-separator check below, because a tool bare-name may
-    # legally contain "__" (pattern ^[a-z][a-z0-9_]*$ allows it).  Checking
-    # "/" first ensures acme/my__tool is priced at its author price, not zeroed.
+    # Qualified names ({org_slug}/{tool_name}) must be checked BEFORE the
+    # MCP-separator check below, because a tool bare-name may legally contain
+    # "__" (pattern ^[a-z][a-z0-9_]*$ allows it).  Checking "/" first keeps
+    # acme/my__tool out of the MCP free-path.
     if "/" in tool_name:
         _, bare_tool_name = tool_name.split("/", 1)
         if bare_tool_name in overrides:
             return overrides[bare_tool_name]
-        if marketplace_enabled:
-            # Lazy import: marketplace imports from billing at module init.
-            from marketplace import get_org_tool_price_by_qualified_name
-
-            author_price = await get_org_tool_price_by_qualified_name(tool_name)
-            if author_price is not None:
-                return author_price
         return default_cost
 
     # MCP tools (server__tool) — bare names with "__" separator, no "/".
@@ -262,15 +258,9 @@ async def resolve_tool_cost(
     if "__" in tool_name:
         return 0
 
-    if marketplace_enabled:
-        # Lazy import: marketplace imports from billing at module init.
-        from marketplace import get_platform_tool_price
-
-        platform_price = await get_platform_tool_price(tool_name)
-        if platform_price is not None:
-            return platform_price
-        # Bare name not in platform registry → org webhook tool, free.
-        return 0
+    platform_price = await _platform_pricing.get_platform_tool_price(tool_name)
+    if platform_price is not None:
+        return platform_price
     return default_cost
 
 
@@ -284,10 +274,9 @@ async def calculate_tool_cost_usdc(tool_calls: int, tool_names: list[str]) -> in
         return tool_calls * default_cost
 
     overrides = await get_tool_pricing_overrides()
-    marketplace_enabled = get_settings().marketplace_enabled
     named_cost = 0
     for name in tool_names:
-        named_cost += await resolve_tool_cost(name, overrides, default_cost, marketplace_enabled)
+        named_cost += await resolve_tool_cost(name, overrides, default_cost)
     return named_cost + max(0, tool_calls - len(tool_names)) * default_cost
 
 

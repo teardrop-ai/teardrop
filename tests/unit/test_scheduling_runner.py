@@ -173,7 +173,6 @@ async def test_labeling_ingestion_finishes_before_scheduled_run_returns(monkeypa
                 usage_event=SimpleNamespace(cost_usdc=123),
                 usage_data={},
                 llm_config=None,
-                marketplace_stats_billable=False,
             )
         ),
     )
@@ -209,7 +208,6 @@ async def test_timeout_preserves_prediction_capture_for_labeling(monkeypatch, te
         usage_event=SimpleNamespace(cost_usdc=0),
         usage_data={"_tool_call_log": [{"tool_name": "record_predictions", "success": True}]},
         llm_config=None,
-        marketplace_stats_billable=False,
         error="Task timed out.",
     )
     monkeypatch.setattr("scheduling.runner.run_agent_once", AsyncMock(return_value=run_result))
@@ -248,7 +246,6 @@ async def test_execute_scheduled_run_blocks_ssrf_callback_without_failing_run(mo
             usage_event=SimpleNamespace(cost_usdc=123),
             usage_data={},
             llm_config=None,
-            marketplace_stats_billable=False,
         )
     )
     monkeypatch.setattr("scheduling.runner.run_agent_once", run_once)
@@ -288,7 +285,6 @@ async def test_execute_scheduled_run_marks_failure(monkeypatch, test_settings):
                 usage_event=SimpleNamespace(cost_usdc=0),
                 usage_data={},
                 llm_config=None,
-                marketplace_stats_billable=False,
             )
         ),
     )
@@ -326,7 +322,6 @@ async def test_execute_event_run_uses_caller_run_id_and_records(monkeypatch, tes
             usage_event=SimpleNamespace(cost_usdc=123),
             usage_data={},
             llm_config=None,
-            marketplace_stats_billable=False,
         )
     )
     monkeypatch.setattr("scheduling.runner.run_agent_once", run_once)

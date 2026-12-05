@@ -6,9 +6,7 @@ Owns the non-streaming coordination helpers used by the agent router:
 
 * ``_RunContext`` — plain data container populated by ``_prepare_run_context``.
 * ``_prepare_run_context`` — concurrent pre-graph IO: org tools, MCP tools,
-  marketplace subscriptions, memory recall, LLM config, org name, credit balance.
-* ``_record_marketplace_earnings`` — fire-and-forget background earnings for
-  marketplace tool calls.
+  memory recall, LLM config, org name, credit balance.
 * ``_run_billing_gate`` — auth_method/billing_method dispatch that either
   returns a ``BillingResult`` or a 402 ``JSONResponse`` to short-circuit.
 
@@ -35,14 +33,12 @@ from billing import (
     BillingResult,
     build_402_headers,
     build_402_response_body,
-    calculate_tool_cost_usdc,
     get_credit_balance,
     get_current_pricing,
     is_promotional_credit,
     verify_credit,
     verify_payment,
 )
-from marketplace import get_marketplace_tool_by_name, record_marketplace_tool_usage_many, record_tool_call_earnings
 from mcp_client import build_mcp_langchain_tools
 from org_tools import build_org_langchain_tools
 from teardrop.agent_event_loop import _coerce_stream_text
@@ -70,16 +66,14 @@ class _RunContext:
     """Pre-graph context gathered concurrently for ``/agent/run``.
 
     Plain attribute container; no behavior. Holds the merged tool set
-    (org + MCP + marketplace), recalled memories, resolved LLM config, org
-    display name, prepaid credit balance, and the marketplace tool name map
-    needed downstream for earnings recording.
+    (org + MCP), recalled memories, resolved LLM config, org display name,
+    and prepaid credit balance.
     """
 
     __slots__ = (
         "graph",
         "org_lc_tools",
         "org_tools_by_name",
-        "mp_by_name",
         "recalled",
         "llm_config",
         "org_name",
@@ -94,7 +88,6 @@ class _RunContext:
         graph: Any,
         org_lc_tools: list,
         org_tools_by_name: dict[str, Any],
-        mp_by_name: dict[str, Any],
         recalled: list[str],
         llm_config: dict | None,
         org_name: str,
@@ -105,7 +98,6 @@ class _RunContext:
         self.graph = graph
         self.org_lc_tools = org_lc_tools
         self.org_tools_by_name = org_tools_by_name
-        self.mp_by_name = mp_by_name
         self.recalled = recalled
         self.llm_config = llm_config
         self.org_name = org_name
@@ -123,7 +115,6 @@ class AgentRunOnceResult:
     usage_event: UsageEvent
     usage_data: dict[str, Any]
     llm_config: dict[str, Any] | None
-    marketplace_stats_billable: bool
     settlement_amount_usdc: int = 0
     settlement_tx: str = ""
     error: str = ""
@@ -282,11 +273,7 @@ async def run_agent_once(
         billing=billing,
         mem_settings=runtime_settings,
     )
-    merged_excluded_tools = (
-        frozenset(excluded_tool_names or [])
-        | frozenset(ctx.persisted_excluded_tools)
-        | (frozenset(ctx.mp_by_name) if getattr(ctx, "is_promotional_credit", False) else frozenset())
-    )
+    merged_excluded_tools = frozenset(excluded_tool_names or []) | frozenset(ctx.persisted_excluded_tools)
 
     initial_state = AgentState(
         messages=[HumanMessage(content=user_message)],
@@ -345,7 +332,6 @@ async def run_agent_once(
             usage_event=usage_event,
             usage_data=usage_data,
             llm_config=ctx.llm_config,
-            marketplace_stats_billable=False,
             error="Task timed out.",
         )
     except Exception:
@@ -376,7 +362,6 @@ async def run_agent_once(
             usage_event=usage_event,
             usage_data=usage_data,
             llm_config=ctx.llm_config,
-            marketplace_stats_billable=False,
             error="Task failed.",
         )
 
@@ -442,13 +427,6 @@ async def run_agent_once(
         source=source,
     )
 
-    is_promotional_credit = bool(getattr(ctx, "is_promotional_credit", False))
-    earnings_allocations = await _compute_marketplace_earnings_allocations(
-        mp_by_name=ctx.mp_by_name,
-        tool_names_used=usage_data.get("billable_tool_names", []),
-        caller_org_id=org_id,
-        is_promotional_credit=is_promotional_credit,
-    )
     settlement_result: dict[str, Any] = {}
     delegation_spend = usage_data.get("delegation_spend_usdc", 0)
     async for _ignored in dispatch_settlement(
@@ -464,16 +442,8 @@ async def run_agent_once(
         result=settlement_result,
         enqueue_x402_retry=source != "a2a",
         source=source,
-        earnings_allocations=earnings_allocations,
     ):
         pass
-
-    marketplace_stats_billable = settlement_result.get("marketplace_stats_billable", False) and not is_promotional_credit
-    if marketplace_stats_billable:
-        await _record_marketplace_earnings(allocations=earnings_allocations)
-        billable_tool_names = usage_data.get("billable_tool_names", [])
-        if isinstance(billable_tool_names, list):
-            asyncio.create_task(record_marketplace_tool_usage_many([str(name) for name in billable_tool_names]))
 
     return AgentRunOnceResult(
         task_state=task_state,
@@ -483,7 +453,6 @@ async def run_agent_once(
         usage_event=usage_event,
         usage_data=usage_data,
         llm_config=ctx.llm_config,
-        marketplace_stats_billable=marketplace_stats_billable,
         settlement_amount_usdc=max(0, int(settlement_result.get("settlement_amount_usdc", 0) or 0)),
         settlement_tx=str(settlement_result.get("settlement_tx", "") or ""),
     )
@@ -518,15 +487,6 @@ async def _prepare_run_context(
             return await build_mcp_langchain_tools(org_id)
         except Exception:
             logger.debug("MCP tool discovery failed for org_id=%s", org_id, exc_info=True)
-            return [], {}
-
-    async def _safe_marketplace_tools() -> tuple[list, dict[str, Any]]:
-        try:
-            from marketplace import build_subscribed_marketplace_tools
-
-            return await build_subscribed_marketplace_tools(org_id)
-        except Exception:
-            logger.debug("Marketplace subscription injection failed for org_id=%s", org_id, exc_info=True)
             return [], {}
 
     async def _safe_org_tools() -> tuple[list, dict[str, Any]]:
@@ -596,7 +556,6 @@ async def _prepare_run_context(
         graph,
         (org_lc_tools, org_tools_by_name),
         (mcp_tools, mcp_by_name),
-        (mp_tools, mp_by_name),
         recalled,
         llm_config,
         org_name,
@@ -607,7 +566,6 @@ async def _prepare_run_context(
         get_graph(),
         _safe_org_tools(),
         _safe_mcp_tools(),
-        _safe_marketplace_tools(),
         _safe_recall(),
         _safe_llm_config(),
         _safe_org_name(),
@@ -616,24 +574,19 @@ async def _prepare_run_context(
         _safe_tool_exclusions(),
     )
 
-    # Merge MCP + marketplace tools after gather (cheap dict/list ops).
+    # Merge MCP tools after gather (cheap dict/list ops).
     _wh_count = len(org_lc_tools)
     _mcp_count = len(mcp_tools)
-    _mp_count = len(mp_tools)
     if mcp_tools:
         org_lc_tools = list(org_lc_tools) + mcp_tools
         org_tools_by_name = {**org_tools_by_name, **mcp_by_name}
-    if mp_tools:
-        org_lc_tools = list(org_lc_tools) + mp_tools
-        org_tools_by_name = {**org_tools_by_name, **mp_by_name}
 
     # Telemetry: per-org tool inventory snapshot.
     logger.info(
-        "tool_inventory org_id=%s webhook=%d mcp=%d marketplace=%d total=%d",
+        "tool_inventory org_id=%s webhook=%d mcp=%d total=%d",
         org_id,
         _wh_count,
         _mcp_count,
-        _mp_count,
         len(org_lc_tools),
     )
 
@@ -650,7 +603,6 @@ async def _prepare_run_context(
         graph=graph,
         org_lc_tools=org_lc_tools,
         org_tools_by_name=org_tools_by_name,
-        mp_by_name=mp_by_name,
         recalled=recalled,
         llm_config=llm_config,
         org_name=org_name,
@@ -658,59 +610,6 @@ async def _prepare_run_context(
         is_promotional_credit=promotional_credit,
         persisted_excluded_tools=persisted_excluded_tools,
     )
-
-
-async def _compute_marketplace_earnings_allocations(
-    *,
-    mp_by_name: dict[str, Any],
-    tool_names_used: list[str],
-    caller_org_id: str,
-    is_promotional_credit: bool = False,
-) -> list[dict[str, Any]]:
-    """Return per-call author earnings allocations for billable marketplace tool calls.
-
-    Each allocation is ``{author_org_id, caller_org_id, tool_name, total_cost_usdc}``
-    (atomic USDC int). Promotional-credit runs, self-calls, and zero-cost calls
-    produce none. Computed before settlement so a failed credit debit can carry
-    them into the retry queue. Failures are logged at debug level and never propagate.
-    """
-    allocations: list[dict[str, Any]] = []
-    if is_promotional_credit or not (mp_by_name and tool_names_used):
-        return allocations
-    try:
-        for tname in tool_names_used:
-            if tname in mp_by_name and "/" in tname:
-                t_slug, t_bare = tname.split("/", 1)
-                t_row = await get_marketplace_tool_by_name(t_bare, t_slug)
-                if t_row:
-                    # Same function that priced the call in the caller's charge.
-                    t_cost = int(await calculate_tool_cost_usdc(1, [tname]))
-                    author_oid = t_row.get("org_id")
-                    if author_oid and t_cost > 0 and str(author_oid) != str(caller_org_id):
-                        allocations.append(
-                            {
-                                "author_org_id": str(author_oid),
-                                "caller_org_id": caller_org_id,
-                                "tool_name": t_bare,
-                                "total_cost_usdc": t_cost,
-                            }
-                        )
-    except Exception:
-        logger.debug("Marketplace earnings allocation failed", exc_info=True)
-    return allocations
-
-
-async def _record_marketplace_earnings(*, allocations: list[dict[str, Any]]) -> None:
-    """Fire off background tasks recording author earnings after a confirmed settlement."""
-    for allocation in allocations:
-        asyncio.create_task(
-            record_tool_call_earnings(
-                author_org_id=allocation["author_org_id"],
-                caller_org_id=allocation["caller_org_id"],
-                tool_name=allocation["tool_name"],
-                total_cost_usdc=allocation["total_cost_usdc"],
-            )
-        )
 
 
 async def _run_billing_gate(

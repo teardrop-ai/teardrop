@@ -286,7 +286,6 @@ class TestProductionConfigValidation:
         s.siwe_domain = "api.example.com"
         s.stripe_secret_key = ""
         s.stripe_webhook_secret = ""
-        s.marketplace_enabled = False
         s.billing_enabled = True
         s.org_tool_encryption_key = ""
         s.default_model_pool = [{"provider": "openrouter"}]
@@ -297,11 +296,8 @@ class TestProductionConfigValidation:
         s.agent_wallet_enabled = False
         s.cdp_configured = False
         s.cdp_network = "base"
-        s.marketplace_settlement_chain_id = 8453
-        s.marketplace_auto_sweep_enabled = False
         s.base_rpc_url = ""
-        s.marketplace_settlement_cdp_account = ""
-        s.marketplace_tx_confirm_timeout_seconds = 60
+        s.usdc_tx_confirm_timeout_seconds = 60
         return s
 
     def test_cors_wildcard_raises_in_production(self):

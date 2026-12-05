@@ -52,44 +52,6 @@ BILLING_IMPORT_SURFACE = [
     "verify_settlement_on_chain",
 ]
 
-MARKETPLACE_IMPORT_SURFACE = [
-    "AuthorEarningByTool",
-    "AuthorWithdrawal",
-    "_build_catalog_cursor",
-    "_marketplace_sweep_loop",
-    "build_subscribed_marketplace_tools",
-    "close_marketplace_db",
-    "complete_withdrawal",
-    "get_author_balance",
-    "get_author_config",
-    "get_author_earnings_by_tool",
-    "get_author_earnings_history",
-    "get_marketplace_author_summary",
-    "get_marketplace_catalog",
-    "get_marketplace_catalog_tool",
-    "get_marketplace_tool_by_name",
-    "list_marketplace_authors",
-    "_build_author_cursor",
-    "get_org_subscriptions",
-    "get_subscribed_tools_catalog",
-    "init_marketplace_db",
-    "list_exhausted_withdrawals",
-    "list_org_withdrawals",
-    "list_pending_withdrawals",
-    "marketplace_sweep_once",
-    "process_withdrawal",
-    "record_marketplace_tool_call",
-    "record_marketplace_tool_usage",
-    "record_marketplace_tool_usage_many",
-    "record_tool_call_earnings",
-    "request_withdrawal",
-    "SelfSubscribeError",
-    "reset_withdrawal",
-    "set_author_config",
-    "subscribe_to_tool",
-    "unsubscribe_from_tool",
-]
-
 MCP_CLIENT_IMPORT_SURFACE = [
     "OrgMcpServer",
     "build_mcp_langchain_tools",
@@ -116,7 +78,6 @@ ORG_TOOLS_IMPORT_SURFACE = [
     "get_org_tool",
     "init_org_tools_db",
     "invalidate_org_tools_cache",
-    "list_marketplace_tools",
     "list_org_tools",
     "normalize_webhook_response",
     "update_org_tool",
@@ -134,12 +95,6 @@ SHARED_SUBMODULE_SURFACE: dict[str, list[str]] = {
 def test_billing_import_surface(name: str) -> None:
     module = importlib.import_module("billing")
     assert hasattr(module, name), f"billing.{name} missing"
-
-
-@pytest.mark.parametrize("name", MARKETPLACE_IMPORT_SURFACE)
-def test_marketplace_import_surface(name: str) -> None:
-    module = importlib.import_module("marketplace")
-    assert hasattr(module, name), f"marketplace.{name} missing"
 
 
 @pytest.mark.parametrize("name", MCP_CLIENT_IMPORT_SURFACE)

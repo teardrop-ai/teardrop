@@ -200,13 +200,12 @@ class TestCalculateRunCostUsdc:
             )
         assert cost == 2 * 40 + 2 * 1_000
 
-    async def test_flat_rate_rule_still_bills_author_priced_tools(self):
+    async def test_flat_rate_rule_applies_qualified_tool_override(self):
+        """Flat-rate run price plus an admin override on the qualified tool name."""
         rule = _make_rule(run_price_usdc=10_000)
         with (
             patch("billing.get_live_pricing", new=AsyncMock(return_value=rule)),
-            patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={})),
-            patch("marketplace.get_org_tool_price_by_qualified_name", new=AsyncMock(return_value=2_500)),
-            patch("billing.get_settings", return_value=MagicMock(marketplace_enabled=True)),
+            patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={"acme/weather": 2_500})),
         ):
             cost = await calculate_run_cost_usdc({"billable_tool_calls": 1, "billable_tool_names": ["acme/weather"]})
         assert cost == 10_000 + 2_500
@@ -1910,12 +1909,12 @@ class TestCalculateRunCostWithOverrides:
         assert cost == 2 * 1_000
 
 
-# ─── calculate_run_cost_usdc — platform marketplace pricing ──────────────────
+# ─── calculate_run_cost_usdc — platform tool pricing ─────────────────────────
 
 
 @pytest.mark.anyio
 class TestCalculateRunCostPlatformPricing:
-    """Verify _resolve_tool_cost precedence: override → platform price → default."""
+    """Verify resolve_tool_cost precedence: override → platform price → default."""
 
     def _usage_rule(self):
         return _make_rule(
@@ -1925,19 +1924,13 @@ class TestCalculateRunCostPlatformPricing:
             tool_call_cost=1_000,
         )
 
-    def _settings(self, marketplace_enabled: bool):
-        s = MagicMock()
-        s.marketplace_enabled = marketplace_enabled
-        return s
-
-    async def test_platform_price_used_when_marketplace_enabled(self):
-        """No override + marketplace_enabled=True → uses platform base_price_usdc."""
+    async def test_platform_price_used_when_listed(self):
+        """No override + platform-listed name → platform base_price_usdc."""
         rule = self._usage_rule()
         with (
             patch("billing.get_live_pricing", new=AsyncMock(return_value=rule)),
             patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={})),
-            patch("billing.get_settings", return_value=self._settings(True)),
-            patch("marketplace.get_platform_tool_price", new=AsyncMock(return_value=4_000)),
+            patch("billing.platform_pricing.get_platform_tool_price", new=AsyncMock(return_value=4_000)),
         ):
             cost = await calculate_run_cost_usdc(
                 {"tokens_in": 0, "tokens_out": 0, "billable_tool_calls": 1, "billable_tool_names": ["web_search"]}
@@ -1951,8 +1944,7 @@ class TestCalculateRunCostPlatformPricing:
         with (
             patch("billing.get_live_pricing", new=AsyncMock(return_value=rule)),
             patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={"web_search": 9_999})),
-            patch("billing.get_settings", return_value=self._settings(True)),
-            patch("marketplace.get_platform_tool_price", new=platform_mock),
+            patch("billing.platform_pricing.get_platform_tool_price", new=platform_mock),
         ):
             cost = await calculate_run_cost_usdc(
                 {"tokens_in": 0, "tokens_out": 0, "billable_tool_calls": 1, "billable_tool_names": ["web_search"]}
@@ -1961,88 +1953,63 @@ class TestCalculateRunCostPlatformPricing:
         # Lookup should be skipped when an override exists.
         platform_mock.assert_not_called()
 
-    async def test_marketplace_disabled_skips_platform_lookup(self):
-        """marketplace_enabled=False → platform price is never queried."""
+    async def test_platform_price_none_falls_back_to_default(self):
+        """Bare tool name absent from the platform price table → rule's tool_call_cost."""
         rule = self._usage_rule()
-        platform_mock = AsyncMock(return_value=4_000)
         with (
             patch("billing.get_live_pricing", new=AsyncMock(return_value=rule)),
             patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={})),
-            patch("billing.get_settings", return_value=self._settings(False)),
-            patch("marketplace.get_platform_tool_price", new=platform_mock),
+            patch("billing.platform_pricing.get_platform_tool_price", new=AsyncMock(return_value=None)),
         ):
             cost = await calculate_run_cost_usdc(
-                {"tokens_in": 0, "tokens_out": 0, "billable_tool_calls": 1, "billable_tool_names": ["web_search"]}
+                {"tokens_in": 0, "tokens_out": 0, "billable_tool_calls": 1, "billable_tool_names": ["calculate"]}
             )
-        assert cost == 1_000  # falls back to rule.tool_call_cost
-        platform_mock.assert_not_called()
+        assert cost == 1_000
 
-    async def test_qualified_marketplace_name_uses_author_price(self):
-        """Qualified tools use author base_price_usdc when no override exists."""
+    async def test_qualified_name_falls_back_to_default(self):
+        """No community pricing: qualified names bill the default cost, no platform lookup."""
         rule = self._usage_rule()
         platform_mock = AsyncMock(return_value=4_000)
         with (
             patch("billing.get_live_pricing", new=AsyncMock(return_value=rule)),
             patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={})),
-            patch("billing.get_settings", return_value=self._settings(True)),
-            patch("marketplace.get_org_tool_price_by_qualified_name", new=AsyncMock(return_value=5_000)),
-            patch("marketplace.get_platform_tool_price", new=platform_mock),
+            patch("billing.platform_pricing.get_platform_tool_price", new=platform_mock),
         ):
             cost = await calculate_run_cost_usdc(
                 {"tokens_in": 0, "tokens_out": 0, "billable_tool_calls": 1, "billable_tool_names": ["acme/weather"]}
             )
-        assert cost == 5_000
+        assert cost == 1_000
         platform_mock.assert_not_called()
 
-    async def test_qualified_marketplace_bare_override_wins(self):
-        """Bare-name override should take precedence over author base price."""
+    async def test_qualified_bare_override_wins(self):
+        """A bare-name override prices a qualified tool when no exact key exists."""
         rule = self._usage_rule()
         with (
             patch("billing.get_live_pricing", new=AsyncMock(return_value=rule)),
             patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={"weather": 9_000})),
-            patch("billing.get_settings", return_value=self._settings(True)),
-            patch("marketplace.get_org_tool_price_by_qualified_name", new=AsyncMock(return_value=5_000)),
-            patch("marketplace.get_platform_tool_price", new=AsyncMock(return_value=4_000)),
         ):
             cost = await calculate_run_cost_usdc(
                 {"tokens_in": 0, "tokens_out": 0, "billable_tool_calls": 1, "billable_tool_names": ["acme/weather"]}
             )
         assert cost == 9_000
 
-    async def test_qualified_marketplace_exact_override_wins(self):
+    async def test_qualified_exact_override_wins(self):
         """Qualified-name override should be highest precedence."""
         rule = self._usage_rule()
         with (
             patch("billing.get_live_pricing", new=AsyncMock(return_value=rule)),
             patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={"acme/weather": 12_000, "weather": 9_000})),
-            patch("billing.get_settings", return_value=self._settings(True)),
-            patch("marketplace.get_org_tool_price_by_qualified_name", new=AsyncMock(return_value=5_000)),
-            patch("marketplace.get_platform_tool_price", new=AsyncMock(return_value=4_000)),
         ):
             cost = await calculate_run_cost_usdc(
                 {"tokens_in": 0, "tokens_out": 0, "billable_tool_calls": 1, "billable_tool_names": ["acme/weather"]}
             )
         assert cost == 12_000
 
-    async def test_platform_price_none_is_free(self):
-        """Bare tool name absent from platform catalog → treated as org webhook tool, free."""
-        rule = self._usage_rule()
-        with (
-            patch("billing.get_live_pricing", new=AsyncMock(return_value=rule)),
-            patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={})),
-            patch("billing.get_settings", return_value=self._settings(True)),
-            patch("marketplace.get_platform_tool_price", new=AsyncMock(return_value=None)),
-        ):
-            cost = await calculate_run_cost_usdc(
-                {"tokens_in": 0, "tokens_out": 0, "billable_tool_calls": 1, "billable_tool_names": ["calculate"]}
-            )
-        assert cost == 0
-
     async def test_mixed_run_platform_and_default(self):
-        """One platform tool + one non-platform bare tool in same run.
+        """One platform tool + one unlisted bare tool in the same run.
 
-        'calculate' is not in the platform catalog → org webhook tool → free.
-        Only 'web_search' at 4_000 is charged.
+        'web_search' bills its platform price (4_000); 'calculate' is unlisted
+        and falls back to the rule's tool_call_cost (1_000).
         """
         rule = self._usage_rule()
 
@@ -2052,8 +2019,7 @@ class TestCalculateRunCostPlatformPricing:
         with (
             patch("billing.get_live_pricing", new=AsyncMock(return_value=rule)),
             patch("billing.get_tool_pricing_overrides", new=AsyncMock(return_value={})),
-            patch("billing.get_settings", return_value=self._settings(True)),
-            patch("marketplace.get_platform_tool_price", new=_price),
+            patch("billing.platform_pricing.get_platform_tool_price", new=_price),
         ):
             cost = await calculate_run_cost_usdc(
                 {
@@ -2063,7 +2029,7 @@ class TestCalculateRunCostPlatformPricing:
                     "billable_tool_names": ["web_search", "calculate"],
                 }
             )
-        assert cost == 4_000
+        assert cost == 5_000
 
 
 class TestBuildUsdcTopupRequirementsPriceString:

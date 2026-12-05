@@ -12,7 +12,7 @@ Owner map (``_``-prefixed modules are internal):
                      _authenticate / _enforce_org_rate_limit (JWT auth + per-org rate limit)
   _payment_gate.py   _PaymentGateMixin: _handle_x402_auth / _handle_mpp_auth / _x402_challenge / _billing_gate
   _settlement.py     _SettlementMixin: _settle_billing, receipts, _record_mcp_outcome / _enqueue_mcp_recovery
-  _payments.py       x402 ``_meta`` / MPP wire helpers, free-tool allowlist ``_ANON_FREE_TOOLS``, community-tool rules
+  _payments.py       x402 ``_meta`` / MPP wire helpers, free-tool allowlist ``_ANON_FREE_TOOLS``
   _bazaar.py         x402 Bazaar discovery schema and 402 resource metadata
   _abuse.py          anonymous per-IP rate limit and unbilled-failure budgets
   _transport.py      MCPPathNormalizer (bare-mount path rewrite), JSON-RPC parsing/errors, Sentry request tags

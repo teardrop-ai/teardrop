@@ -78,9 +78,9 @@ async def test_discovery_excludes_own_org_marks_allowlist_and_unrated(monkeypatc
             {"caller_org_slug": "caller", "agent_url": None},
         ]
     )
-    monkeypatch.setattr("tools.definitions.discover_agents.get_settings", lambda: SimpleNamespace(marketplace_enabled=True))
-    monkeypatch.setattr("marketplace.agents.get_agent_directory", AsyncMock(return_value=_snapshot()))
-    monkeypatch.setattr("marketplace.context._get_pool", lambda: pool)
+    monkeypatch.setattr("tools.definitions.discover_agents.get_settings", lambda: SimpleNamespace(a2a_delegation_enabled=True))
+    monkeypatch.setattr("teardrop.agent_directory.get_agent_directory", AsyncMock(return_value=_snapshot()))
+    monkeypatch.setattr("teardrop.agent_directory._get_pool", lambda: pool)
 
     result = await discover_agents(config={"configurable": {"org_id": "caller-id"}})
 
@@ -90,7 +90,6 @@ async def test_discovery_excludes_own_org_marks_allowlist_and_unrated(monkeypatc
     assert result["agents"][0]["registered_at"] == "2026-08-30T00:00:00+00:00"
     assert result["agents"][1]["allowlisted"] is False
     assert result["agents"][0]["message_endpoint"] == "https://new.example.com/message:send"
-    assert result["registration_endpoint"] == "/marketplace/agent-registration"
     assert result["registration_benefits_url"] == "/.well-known/registry-benefits.json"
     assert "must-not-leak" not in json.dumps(result)
     query = pool.fetch.call_args.args[0]
@@ -99,8 +98,8 @@ async def test_discovery_excludes_own_org_marks_allowlist_and_unrated(monkeypatc
 
 
 async def test_discovery_matches_published_tool_names(monkeypatch):
-    monkeypatch.setattr("tools.definitions.discover_agents.get_settings", lambda: SimpleNamespace(marketplace_enabled=True))
-    monkeypatch.setattr("marketplace.agents.get_agent_directory", AsyncMock(return_value=_snapshot()))
+    monkeypatch.setattr("tools.definitions.discover_agents.get_settings", lambda: SimpleNamespace(a2a_delegation_enabled=True))
+    monkeypatch.setattr("teardrop.agent_directory.get_agent_directory", AsyncMock(return_value=_snapshot()))
 
     result = await discover_agents(q="YIELD")
 
@@ -119,8 +118,8 @@ async def test_discovery_is_bounded_and_context_free(monkeypatch):
         }
         for index in range(60)
     ]
-    monkeypatch.setattr("tools.definitions.discover_agents.get_settings", lambda: SimpleNamespace(marketplace_enabled=True))
-    monkeypatch.setattr("marketplace.agents.get_agent_directory", AsyncMock(return_value=snapshot))
+    monkeypatch.setattr("tools.definitions.discover_agents.get_settings", lambda: SimpleNamespace(a2a_delegation_enabled=True))
+    monkeypatch.setattr("teardrop.agent_directory.get_agent_directory", AsyncMock(return_value=snapshot))
 
     result = await discover_agents(limit=500)
 
@@ -128,21 +127,10 @@ async def test_discovery_is_bounded_and_context_free(monkeypatch):
     assert all(agent["allowlisted"] is None for agent in result["agents"])
 
 
-async def test_discovery_is_empty_when_marketplace_disabled(monkeypatch):
-    monkeypatch.setattr(
-        "tools.definitions.discover_agents.get_settings",
-        lambda: SimpleNamespace(marketplace_enabled=False, a2a_delegation_enabled=True),
-    )
-
-    result = await discover_agents()
-
-    assert result == {"generated_at": None, "count": 0, "agents": []}
-
-
 async def test_discovery_is_empty_when_a2a_delegation_disabled(monkeypatch):
     monkeypatch.setattr(
         "tools.definitions.discover_agents.get_settings",
-        lambda: SimpleNamespace(marketplace_enabled=True, a2a_delegation_enabled=False),
+        lambda: SimpleNamespace(a2a_delegation_enabled=False),
     )
 
     result = await discover_agents()

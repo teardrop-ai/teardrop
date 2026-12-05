@@ -17,12 +17,10 @@ from __future__ import annotations
 import inspect
 import logging
 import sys
-from collections.abc import Iterable
 from typing import Annotated, Any
 
 from mcp.server.caching import CacheHint
 from mcp.server.mcpserver import MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import Field
 
@@ -30,21 +28,13 @@ from teardrop._meta import APP_VERSION
 from teardrop.config import get_settings
 from tools import registry
 from tools.capabilities import (
-    Capability,
     build_capability_manifest,
-    capability_meta,
-    get_capability_manifest,
     set_capability_manifest,
 )
-from tools.registry import format_mcp_quality_description
-from tools.schema import build_pydantic_model
 
 logger = logging.getLogger(__name__)
 # Qualified `org/tool` names are billing keys; SEP-986 would warn on every refresh.
 logging.getLogger("mcp.shared.tool_name_validation").setLevel(logging.ERROR)
-
-# Cap on community tools listed per tools/list refresh.
-_COMMUNITY_TOOL_LIMIT = 200
 
 MCP_SERVER_DESCRIPTION = (
     "The native infrastructure layer for autonomous economic agents. "
@@ -117,12 +107,11 @@ def _make_handler(impl: Any, schema: Any, result_model: Any, *, exclude_none: bo
 def _register_tools_with_mcp(
     server: MCPServer,
     *,
-    reputation: dict[str, dict[str, Any]] | None = None,
     prices: dict[str, int] | None = None,
     replace_existing: bool = False,
 ) -> None:
     """Auto-register all active tools from the registry with MCPServer."""
-    for tool_def in registry.to_mcp_tool_defs(reputation, prices):
+    for tool_def in registry.to_mcp_tool_defs(prices):
         name = tool_def["name"]
         description = tool_def["description"]
         input_schema = tool_def["input_schema"]
@@ -146,84 +135,29 @@ def _register_tools_with_mcp(
         logger.debug("MCP: registered tool %s", name)
 
 
-def _marketplace_impl(qualified_name: str) -> Any:
-    org_slug, tool_name = qualified_name.split("/", 1)
-
-    async def impl(**arguments: Any) -> Any:
-        from marketplace import get_marketplace_tool_by_name
-        from marketplace.execution import execute_marketplace_tool
-
-        # Re-read per call so unpublished or deactivated tools stop immediately.
-        tool_row = await get_marketplace_tool_by_name(tool_name, org_slug)
-        if tool_row is None:
-            raise ToolError(f"Tool not found: {qualified_name}")
-        result = await execute_marketplace_tool(tool_row, arguments)
-        # An error result must surface as isError so the gateway never settles it.
-        if isinstance(result, dict) and "error" in result:
-            raise ToolError(str(result["error"]))
-        return result
-
-    return impl
-
-
-async def _sync_community_tools(server: MCPServer, capabilities: Iterable[Capability]) -> None:
-    listed = {capability.name: capability for capability in capabilities if capability.kind == "community"}
-    for name in [tool.name for tool in await server.list_tools() if "/" in tool.name]:
-        server.remove_tool(name)
-    for name, capability in listed.items():
-        try:
-            schema = build_pydantic_model(name, capability.input_schema, model_name=f"MPTool_{name.replace('/', '_')}_Input")
-            handler = _make_handler(_marketplace_impl(name), schema, None, exclude_none=True)
-            handler.__name__ = f"mcp_{name.replace('/', '__')}"
-            server.tool(
-                name=name,
-                description=format_mcp_quality_description(capability.description, capability.reputation),
-                meta=capability_meta(capability),
-            )(handler)
-        except Exception:
-            logger.warning("MCP: skipped community tool %s (unsupported input schema)", name)
-
-
 async def refresh_mcp_tools(server: MCPServer) -> None:
-    """Refresh platform reputation/price meta and the published community tool set.
+    """Refresh price meta and re-register the platform tool set.
 
     Only the app lifespan calls this, behind the billing gateway; the standalone
-    stdio server never exposes community tools.
+    stdio server never refreshes.
     """
     from billing import get_current_pricing, get_tool_pricing_overrides, resolve_tool_cost
-    from marketplace import get_marketplace_catalog
-    from marketplace.reputation import get_public_reputation
 
-    try:
-        reputation = await get_public_reputation()
-    except Exception:
-        logger.warning("MCP: reputation refresh unavailable")
-        return
-
-    marketplace_enabled = get_settings().marketplace_enabled
     try:
         overrides = await get_tool_pricing_overrides()
         pricing = await get_current_pricing()
         default_cost = pricing.tool_call_cost if pricing else 0
-        prices = {
-            tool.name: await resolve_tool_cost(tool.name, overrides, default_cost, marketplace_enabled)
-            for tool in registry.list_latest()
-        }
-        catalog = (
-            await get_marketplace_catalog(overrides, default_cost, limit=_COMMUNITY_TOOL_LIMIT) if marketplace_enabled else []
-        )
+        prices = {tool.name: await resolve_tool_cost(tool.name, overrides, default_cost) for tool in registry.list_latest()}
     except Exception:
-        # Price meta is advisory (the gateway re-prices every call); keep the last community set.
+        # Price meta is advisory (the gateway re-prices every call); keep the registry-only set.
         logger.warning("MCP: tool pricing refresh unavailable")
-        kept_community = tuple(c for c in get_capability_manifest() if c.kind == "community")
-        set_capability_manifest(build_capability_manifest(reputation) + kept_community)
-        _register_tools_with_mcp(server, reputation=reputation, replace_existing=True)
+        set_capability_manifest(build_capability_manifest())
+        _register_tools_with_mcp(server, replace_existing=True)
         return
 
-    capabilities = build_capability_manifest(reputation, prices, catalog)
+    capabilities = build_capability_manifest(prices)
     set_capability_manifest(capabilities)
-    _register_tools_with_mcp(server, reputation=reputation, prices=prices, replace_existing=True)
-    await _sync_community_tools(server, capabilities)
+    _register_tools_with_mcp(server, prices=prices, replace_existing=True)
 
 
 def create_mcp_server() -> MCPServer:
@@ -235,9 +169,8 @@ def create_mcp_server() -> MCPServer:
         website_url=settings.app_base_url if settings.app_base_url else None,
         icons=[{"src": settings.agent_card_icon_url}] if settings.agent_card_icon_url else None,
         version=APP_VERSION,
-        # 2026-07-28 freshness hints. The list is auth-context-specific (community
-        # tools are Bearer-only), so scope stays private; 60s sits well under the
-        # 300s reputation/price refresh.
+        # Freshness hints: the tool list is auth-context-specific, so scope stays
+        # private; 60s sits well under the 300s price refresh.
         cache_hints={"tools/list": CacheHint(ttl_ms=60_000, scope="private")},
     )
     _register_tools_with_mcp(server)

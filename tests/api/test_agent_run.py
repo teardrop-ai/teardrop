@@ -232,7 +232,6 @@ async def test_agent_run_pricing_failure_emits_error_without_model_execution(api
     monkeypatch.setattr("teardrop.agent_runtime.get_graph", AsyncMock(return_value=graph))
     monkeypatch.setattr("teardrop.agent_runtime.build_org_langchain_tools", AsyncMock(return_value=([], {})))
     monkeypatch.setattr("teardrop.agent_runtime.build_mcp_langchain_tools", AsyncMock(return_value=([], {})))
-    monkeypatch.setattr("marketplace.build_subscribed_marketplace_tools", AsyncMock(return_value=([], {})))
 
     response = await api_client.post("/agent/run", json={"message": "hello"}, headers={"payment-signature": "test-payment"})
     assert response.status_code == 200
@@ -276,7 +275,6 @@ async def test_agent_run_returns_200_sse_when_billing_disabled(api_client, monke
     monkeypatch.setattr("teardrop.agent_runtime.get_graph", AsyncMock(return_value=mock_graph))
     monkeypatch.setattr("teardrop.agent_runtime.build_org_langchain_tools", AsyncMock(return_value=([], {})))
     monkeypatch.setattr("teardrop.agent_runtime.build_mcp_langchain_tools", AsyncMock(return_value=([], {})))
-    monkeypatch.setattr("marketplace.build_subscribed_marketplace_tools", AsyncMock(return_value=([], {})))
     monkeypatch.setattr("teardrop.routers.agent.record_usage_event", AsyncMock())
     monkeypatch.setattr("teardrop.agent_post_run.calculate_run_cost_usdc", AsyncMock(return_value=0))
 
@@ -312,7 +310,6 @@ async def test_agent_run_tags_eval_org_telemetry(api_client, monkeypatch, eval_o
     monkeypatch.setattr("teardrop.agent_runtime.get_graph", AsyncMock(return_value=mock_graph))
     monkeypatch.setattr("teardrop.agent_runtime.build_org_langchain_tools", AsyncMock(return_value=([], {})))
     monkeypatch.setattr("teardrop.agent_runtime.build_mcp_langchain_tools", AsyncMock(return_value=([], {})))
-    monkeypatch.setattr("marketplace.build_subscribed_marketplace_tools", AsyncMock(return_value=([], {})))
     monkeypatch.setattr("teardrop.routers.agent.record_telemetry_run_started", run_started)
     monkeypatch.setattr("teardrop.routers.agent.record_usage_event", usage_event)
     monkeypatch.setattr("teardrop.routers.agent.record_post_run_telemetry", post_run)
@@ -332,7 +329,7 @@ async def test_agent_run_usage_summary_includes_run_metadata(api_client, monkeyp
 
     from teardrop._meta import APP_VERSION
 
-    _earnings_harness(monkeypatch)
+    _run_harness(monkeypatch)
 
     resp = await api_client.post("/agent/run", json={"message": "hello"})
     assert resp.status_code == 200
@@ -415,7 +412,6 @@ async def test_agent_run_thread_id_scoped_to_user(api_client, monkeypatch):
     monkeypatch.setattr("teardrop.agent_runtime.get_graph", AsyncMock(return_value=mock_graph))
     monkeypatch.setattr("teardrop.agent_runtime.build_org_langchain_tools", AsyncMock(return_value=([], {})))
     monkeypatch.setattr("teardrop.agent_runtime.build_mcp_langchain_tools", AsyncMock(return_value=([], {})))
-    monkeypatch.setattr("marketplace.build_subscribed_marketplace_tools", AsyncMock(return_value=([], {})))
     monkeypatch.setattr("teardrop.routers.agent.record_usage_event", AsyncMock())
     monkeypatch.setattr("teardrop.agent_post_run.calculate_run_cost_usdc", AsyncMock(return_value=0))
 
@@ -455,7 +451,6 @@ async def test_agent_run_tool_policy_normalizes_exclude_names(api_client, monkey
     monkeypatch.setattr("teardrop.agent_runtime.get_graph", AsyncMock(return_value=mock_graph))
     monkeypatch.setattr("teardrop.agent_runtime.build_org_langchain_tools", AsyncMock(return_value=([], {})))
     monkeypatch.setattr("teardrop.agent_runtime.build_mcp_langchain_tools", AsyncMock(return_value=([], {})))
-    monkeypatch.setattr("marketplace.build_subscribed_marketplace_tools", AsyncMock(return_value=([], {})))
     monkeypatch.setattr("teardrop.routers.agent.record_usage_event", AsyncMock())
     monkeypatch.setattr("teardrop.agent_post_run.calculate_run_cost_usdc", AsyncMock(return_value=0))
 
@@ -520,7 +515,6 @@ async def test_agent_run_merges_persisted_and_request_exclusions(api_client, mon
     monkeypatch.setattr("teardrop.agent_runtime.get_graph", AsyncMock(return_value=mock_graph))
     monkeypatch.setattr("teardrop.agent_runtime.build_org_langchain_tools", AsyncMock(return_value=([], {})))
     monkeypatch.setattr("teardrop.agent_runtime.build_mcp_langchain_tools", AsyncMock(return_value=([], {})))
-    monkeypatch.setattr("marketplace.build_subscribed_marketplace_tools", AsyncMock(return_value=([], {})))
     monkeypatch.setattr(
         "teardrop.agent_runtime.list_org_tool_exclusions",
         AsyncMock(return_value=["get_block", "calculate"]),
@@ -537,22 +531,7 @@ async def test_agent_run_merges_persisted_and_request_exclusions(api_client, mon
     assert set(captured.get("excluded", [])) == {"web_search", "get_block", "calculate"}
 
 
-# ─── Marketplace earnings gated on confirmed settlement ──────────────────────
-
-
-def _make_dispatch_settlement(*, billable: bool):
-    """Return a stub ``dispatch_settlement`` async-gen that records the
-    ``marketplace_stats_billable`` outcome without touching real billing."""
-
-    async def _dispatch(**kwargs):
-        kwargs["result"]["marketplace_stats_billable"] = billable
-        return
-        yield  # async generator that yields no SSE frames
-
-    return _dispatch
-
-
-def _earnings_harness(monkeypatch):
+def _run_harness(monkeypatch):
     """Wire up the minimal mocks needed to drive /agent/run to completion."""
 
     async def _empty_astream_events(*args, **kwargs):
@@ -594,49 +573,8 @@ def _earnings_harness(monkeypatch):
     monkeypatch.setattr("teardrop.agent_runtime.get_graph", AsyncMock(return_value=mock_graph))
     monkeypatch.setattr("teardrop.agent_runtime.build_org_langchain_tools", AsyncMock(return_value=([], {})))
     monkeypatch.setattr("teardrop.agent_runtime.build_mcp_langchain_tools", AsyncMock(return_value=([], {})))
-    monkeypatch.setattr("marketplace.build_subscribed_marketplace_tools", AsyncMock(return_value=([], {})))
     monkeypatch.setattr("teardrop.routers.agent.record_usage_event", AsyncMock())
     monkeypatch.setattr("teardrop.agent_post_run.calculate_run_cost_usdc", AsyncMock(return_value=0))
-
-
-@pytest.mark.anyio
-async def test_marketplace_earnings_skipped_when_not_billable(api_client, monkeypatch):
-    """Earnings must NOT be recorded when settlement did not confirm payment —
-    crediting tool authors for unpaid runs would let callers mint free earnings."""
-    _earnings_harness(monkeypatch)
-    earnings_mock = AsyncMock()
-    monkeypatch.setattr("teardrop.routers.agent._record_marketplace_earnings", earnings_mock)
-    monkeypatch.setattr(
-        "teardrop.routers.agent.dispatch_settlement",
-        _make_dispatch_settlement(billable=False),
-    )
-
-    resp = await api_client.post("/agent/run", json={"message": "hello"})
-    assert resp.status_code == 200
-    # Consume the SSE stream so the generator runs to completion.
-    async for _ in resp.aiter_lines():
-        pass
-
-    earnings_mock.assert_not_called()
-
-
-@pytest.mark.anyio
-async def test_marketplace_earnings_recorded_when_billable(api_client, monkeypatch):
-    """Earnings ARE recorded once settlement confirms the caller paid."""
-    _earnings_harness(monkeypatch)
-    earnings_mock = AsyncMock()
-    monkeypatch.setattr("teardrop.routers.agent._record_marketplace_earnings", earnings_mock)
-    monkeypatch.setattr(
-        "teardrop.routers.agent.dispatch_settlement",
-        _make_dispatch_settlement(billable=True),
-    )
-
-    resp = await api_client.post("/agent/run", json={"message": "hello"})
-    assert resp.status_code == 200
-    async for _ in resp.aiter_lines():
-        pass
-
-    earnings_mock.assert_awaited_once()
 
 
 def _terminating_stream(reason: str):
@@ -685,7 +623,7 @@ async def test_cancelled_stream_bills_only_this_runs_checkpointed_work(api_clien
 
     from teardrop import agent_post_run
 
-    _earnings_harness(monkeypatch)
+    _run_harness(monkeypatch)
     seen: dict[str, str] = {}
 
     async def _cancelled_stream(**kwargs):
@@ -714,12 +652,10 @@ async def test_cancelled_stream_bills_only_this_runs_checkpointed_work(api_clien
     monkeypatch.setattr("teardrop.routers.agent.stream_graph_events", _cancelled_stream)
     monkeypatch.setattr("teardrop.routers.agent.fetch_run_usage_snapshot", _pinned)
     monkeypatch.setattr("teardrop.routers.agent.calculate_run_cost", AsyncMock(return_value=4_200))
-    monkeypatch.setattr("teardrop.routers.agent._record_marketplace_earnings", AsyncMock())
     calls: list[dict] = []
 
     async def _dispatch(**kwargs):
         calls.append(kwargs)
-        kwargs["result"]["marketplace_stats_billable"] = False
         return
         yield
 
@@ -737,7 +673,7 @@ async def test_cancelled_stream_bills_only_this_runs_checkpointed_work(api_clien
 @pytest.mark.anyio
 async def test_failed_stream_is_not_billed(api_client, monkeypatch):
     """Platform failures stay unbilled."""
-    _earnings_harness(monkeypatch)
+    _run_harness(monkeypatch)
     monkeypatch.setattr("teardrop.routers.agent.stream_graph_events", _terminating_stream("failed"))
     dispatch_mock = MagicMock()
     monkeypatch.setattr("teardrop.routers.agent.dispatch_settlement", dispatch_mock)

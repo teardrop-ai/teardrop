@@ -42,7 +42,7 @@ A produced draft is a hypothesis plus a citation map, not a fact. Any agent that
 
 Require one non-empty, focused question of at most 800 characters and 100 words. Preserve the user's intent, but narrow a broad request into one question before running it. Put detailed paths, invariants, and test requirements in `--scope` and the topic contract, not in a checklist-heavy query. Split compound questions into separate runs. The CLI enforces these limits before source collection or any provider call. Accept an explicit topic when supplied; otherwise infer exactly one:
 
-- Billing, settlement, auth, SSRF, marketplace, MCP/A2A, or migration exploit analysis -> `security`
+- Billing, settlement, auth, SSRF, pricing, MCP/A2A, or migration exploit analysis -> `security`
 - Product direction, capabilities, planned work, or dependencies -> `roadmap`
 - Incremental correctness, reliability, security, performance, developer experience, or product expansion grounded in existing code -> `improvements`
 - Comparisons with external products or open-source projects -> `competitive`

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BUSL-1.1
 # Copyright (c) 2026 Teardrop AI. All rights reserved.
 """Public discovery routes: A2A agent card, MCP server card, x402 metadata, OAuth
-protected-resource metadata, registry benefits, reputation, llms.txt, and robots.txt.
+protected-resource metadata, registry benefits, llms.txt, and robots.txt.
 """
 
 from __future__ import annotations
@@ -9,12 +9,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, Request
 from fastapi.responses import Response
-from pydantic import BaseModel
 
 from billing import build_402_response_body
-from marketplace.reputation import get_public_reputation_snapshot
 from teardrop._meta import APP_VERSION
 from teardrop.config import get_settings
 from teardrop.funnel_counters import (
@@ -37,36 +35,17 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-_REGISTRY_REGISTRATION_PATH = "/marketplace/agent-registration"
 _REGISTRY_BENEFITS_PATH = "/.well-known/registry-benefits.json"
 _BOOTSTRAP_PATH = "/token"
 
 
-class PublicToolReputation(BaseModel):
-    qualified_tool_name: str
-    reputation_score: float
-    success_rate: float
-    sample_size: float
-    confidence: float
-    freshness: float
-    average_latency_ms: float
-    unique_caller_count: int | None = None
-
-
-class PublicReputationResponse(BaseModel):
-    schema_version: str
-    generated_at: str | None
-    methodology_url: str
-    tools: list[PublicToolReputation]
-
-
-def _build_llms_txt(base_url: str, *, marketplace_enabled: bool) -> str:
+def _build_llms_txt(base_url: str) -> str:
     lines = [
         "# Teardrop",
         "",
         (
             "> Intelligence beyond the browser. Teardrop is a task-manager agent API with "
-            "AG-UI streaming, MCP tool discovery, and optional paid marketplace access."
+            "AG-UI streaming, MCP tool discovery, and metered paid tool access."
         ),
         "",
         "Use these public discovery surfaces before authenticating or invoking paid workflows.",
@@ -75,7 +54,10 @@ def _build_llms_txt(base_url: str, *, marketplace_enabled: bool) -> str:
         f"- [Agent Card]({base_url}/.well-known/agent-card.json): Public Teardrop agent discovery manifest.",
         f"- [Legacy Agent Card]({base_url}/.well-known/agent.json): Legacy alias for older crawlers.",
         f"- [MCP Server Card]({base_url}/.well-known/mcp/server-card.json): Public MCP tool catalogue.",
-        f"- [Tool Reputation]({base_url}/.well-known/reputation.json): Aggregate tool quality metrics.",
+        (
+            f"- [A2A Registry Benefits]({base_url}{_REGISTRY_BENEFITS_PATH}): "
+            "Machine-readable A2A registry benefits and requirements."
+        ),
         f"- [Docs]({base_url}/docs): Interactive API documentation.",
         "",
         "## Pricing",
@@ -85,19 +67,6 @@ def _build_llms_txt(base_url: str, *, marketplace_enabled: bool) -> str:
         f"Callable over MCP at {base_url}/tools/mcp; input schemas are in the MCP Server Card.",
         *(to_llms_txt_line(c) for c in get_capability_manifest() if c.kind == "platform" and not c.deprecated),
     ]
-    if marketplace_enabled:
-        lines.extend(
-            [
-                "",
-                "## Marketplace",
-                f"- [Marketplace Catalog]({base_url}/marketplace/catalog): Public paid MCP tool catalogue.",
-                f"- [Marketplace llms.txt]({base_url}/marketplace/llms.txt): LLM-friendly marketplace index.",
-                (
-                    f"- [A2A Registry Benefits]({base_url}{_REGISTRY_BENEFITS_PATH}): "
-                    "Machine-readable endpoint registration benefits and requirements."
-                ),
-            ]
-        )
     lines.append("")
     return "\n".join(lines)
 
@@ -182,29 +151,6 @@ def _build_agent_card_content(request: Request) -> dict[str, Any]:
             }
             endpoints["a2a_message_status"] = "/message:status/{task_id}"
         protocols.insert(1, "a2a")
-    if card_settings.marketplace_enabled:
-        capabilities["marketplace"] = {
-            "enabled": True,
-            "catalog_endpoint": "/marketplace/catalog",
-            "authors_endpoint": "/marketplace/authors",
-            "agents_endpoint": "/marketplace/agents",
-            "agent_directory_endpoint": "/marketplace/agents",
-            "quote_endpoint": "/marketplace/quote?tool={qualified_name}",
-            "author_catalog_endpoint": "/marketplace/catalog?org_slug={org_slug}",
-            "self_inventory_endpoint": "/agent/tools",
-            "agent_registration_endpoint": _REGISTRY_REGISTRATION_PATH,
-            "registration_benefits_endpoint": _REGISTRY_BENEFITS_PATH,
-            "mcp_gateway_endpoint": endpoints["mcp_tools"],
-            "registration": {
-                "author_config_endpoint": "/marketplace/author-config",
-                "tool_registration_endpoint": "/tools",
-                "auth": "siwe_or_admin",
-                "wallet_binding": "siwe_self",
-            },
-        }
-        endpoints["marketplace_catalog"] = "/marketplace/catalog"
-        endpoints["marketplace_authors"] = "/marketplace/authors"
-        endpoints["marketplace_quote"] = "/marketplace/quote"
 
     skills = [
         {
@@ -256,7 +202,7 @@ def _build_agent_card_content(request: Request) -> dict[str, Any]:
                 "tags": ["events", "webhooks", "automation", "scheduling"],
                 "examples": [
                     "Start a task when a deployment fails.",
-                    "Run this workflow when a marketplace payment settles.",
+                    "Run this workflow when a payment settles.",
                     "Notify me when a monitored price changes.",
                 ],
                 "inputModes": ["application/json"],
@@ -450,21 +396,13 @@ def _build_registry_benefits_content(request: Request) -> dict[str, Any]:
         "schema_version": "1.0",
         "name": "Teardrop A2A Agent Endpoint Registry",
         "description": (
-            "Opt-in registration makes an organization's A2A endpoint discoverable to Teardrop agents "
+            "A listed A2A endpoint is discoverable to Teardrop agents "
             "and eligible for advisory reputation signals derived from delegation outcomes."
         ),
-        "registration": {
-            "endpoint": f"{base_url}{_REGISTRY_REGISTRATION_PATH}",
-            "method": "PUT",
-            "auth": ["org_admin", "org_bound_client_credentials"],
-            "idempotent": True,
-            "one_per_organization": True,
-        },
         "benefits": [
             {
                 "id": "directory_discovery",
                 "description": "Appear in the public opt-in A2A endpoint directory.",
-                "endpoint": f"{base_url}/marketplace/agents",
             },
             {
                 "id": "planner_discovery",
@@ -496,7 +434,6 @@ def _build_registry_benefits_content(request: Request) -> dict[str, Any]:
             "guaranteed inbound calls or revenue",
         ],
         "links": {
-            "directory": f"{base_url}/marketplace/agents",
             "documentation": f"{base_url}/docs",
         },
     }
@@ -507,26 +444,6 @@ async def agent_card(request: Request) -> Response:
     """A2A agent card for discoverability and inter-agent communication."""
     record_discover_hit(SURFACE_AGENT_CARD, request.headers.get("user-agent"))
     return _json_discovery_response(request, _build_agent_card_content(request))
-
-
-@router.get(
-    "/.well-known/reputation.json",
-    tags=["System"],
-    response_model=PublicReputationResponse,
-)
-async def public_reputation(request: Request) -> Response:
-    """Public aggregate quality metrics for active marketplace tools."""
-    snapshot = await get_public_reputation_snapshot()
-    base_url = _public_base_url(request, get_settings())
-    content = {
-        "schema_version": "1.0",
-        "generated_at": snapshot["generated_at"],
-        "methodology_url": f"{base_url}/docs",
-        "tools": [
-            {"qualified_tool_name": qualified_name, **metrics} for qualified_name, metrics in sorted(snapshot["tools"].items())
-        ],
-    }
-    return _json_discovery_response(request, content)
 
 
 @router.get("/.well-known/x402", tags=["System"])
@@ -550,8 +467,6 @@ async def x402_discovery_json(request: Request) -> Response:
 @router.get("/.well-known/registry-benefits.json", include_in_schema=False, tags=["System"])
 async def registry_benefits(request: Request) -> Response:
     """Publish machine-readable benefits and requirements for A2A registration."""
-    if not get_settings().marketplace_enabled:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Marketplace disabled.")
     return _json_discovery_response(request, _build_registry_benefits_content(request))
 
 
@@ -582,7 +497,7 @@ async def llms_txt(request: Request) -> Response:
     current_settings = get_settings()
     base_url = _public_base_url(request, current_settings)
     return Response(
-        content=_build_llms_txt(base_url, marketplace_enabled=current_settings.marketplace_enabled),
+        content=_build_llms_txt(base_url),
         media_type="text/plain; charset=utf-8",
         headers=_discovery_headers(cache_seconds=3600),
     )
@@ -611,7 +526,7 @@ async def robots_txt(request: Request) -> Response:
 async def mcp_server_card(request: Request) -> Response:
     """Static MCP server card for Smithery and other MCP registries."""
     record_discover_hit(SURFACE_MCP_SERVER_CARD, request.headers.get("user-agent"))
-    # Platform tools only: community tools are Bearer-only and advertised via the marketplace block.
+    # Platform tools only.
     tools = [to_mcp_server_card_tool(c) for c in get_capability_manifest() if c.kind == "platform" and not c.deprecated]
     description = _mcp_server_description()
 
@@ -637,12 +552,6 @@ async def mcp_server_card(request: Request) -> Response:
         "resources": [],
         "prompts": [],
     }
-    if s.marketplace_enabled:
-        # Community tools are served by /tools/mcp too, but only to Bearer + credit callers.
-        content["marketplace"] = {
-            "mcp_url": f"{base_url}/tools/mcp",
-            "authentication": {"required": True, "schemes": ["bearer"]},
-        }
     if s.mcp_x402_enabled:
         # Additive so registry consumers that only know bearer keep parsing the card.
         content["authentication"]["schemes"].append("x402")

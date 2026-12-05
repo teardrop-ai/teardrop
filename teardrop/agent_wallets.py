@@ -13,12 +13,10 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-import re
 import time
 import uuid
 from datetime import datetime, timezone
-from decimal import Decimal
-from typing import Any, Literal
+from typing import Any
 
 import httpx
 from pydantic import BaseModel
@@ -325,73 +323,6 @@ async def _get_wallet_row(org_id: str, chain_id: int) -> AgentWallet | None:
     )
 
 
-# ─── USDC transfer ───────────────────────────────────────────────────────────
-
-_EIP55_PATTERN_AW = __import__("re").compile(r"^0x[0-9a-fA-F]{40}$")
-
-
-async def transfer_usdc(
-    from_cdp_account: str,
-    to_address: str,
-    amount_usdc: int,
-    chain_id: int | None = None,
-) -> str:
-    """Transfer USDC from a CDP-managed account to an external address.
-
-    Args:
-        from_cdp_account: CDP account name (e.g. ``"td-marketplace"``).
-        to_address: Destination EIP-55 wallet address.
-        amount_usdc: Amount in atomic USDC (6 decimals; 1_000_000 = $1.00).
-        chain_id: EIP-155 chain ID. Defaults to the configured CDP network.
-
-    Returns:
-        Transaction hash string.
-
-    Raises:
-        ValueError: Invalid address or amount.
-        RuntimeError: CDP transfer failure.
-    """
-    _require_cdp_enabled()
-    settings = get_settings()
-
-    if chain_id is None:
-        chain_id = 84532 if settings.cdp_network == "base-sepolia" else 8453
-
-    if not _EIP55_PATTERN_AW.match(to_address):
-        raise ValueError(f"Invalid destination address: {to_address}")
-    if amount_usdc <= 0:
-        raise ValueError(f"Transfer amount must be positive, got {amount_usdc}")
-
-    network = _chain_id_to_network(chain_id)
-    # CDP SDK uses human-readable USDC amounts (e.g. "1.50" for $1.50).
-    human_amount = str(Decimal(amount_usdc) / Decimal("1_000_000"))
-
-    logger.info(
-        "transfer_usdc: %s USDC from account=%s to=%s network=%s",
-        human_amount,
-        from_cdp_account,
-        to_address,
-        network,
-    )
-
-    try:
-        async with _get_cdp_client() as cdp:
-            result = await cdp.evm.transfer(
-                from_account=from_cdp_account,
-                to=to_address,
-                token="usdc",
-                amount=human_amount,
-                network=network,
-            )
-            tx_hash = getattr(result, "transaction_hash", None) or str(result)
-    except Exception as exc:
-        logger.error("transfer_usdc: CDP transfer failed error_type=%s", type(exc).__name__)
-        raise RuntimeError("CDP transfer failed") from exc
-
-    logger.info("transfer_usdc: success tx_hash=%s", tx_hash)
-    return tx_hash
-
-
 # ─── On-chain transaction verification ───────────────────────────────────────
 
 # Public RPC endpoints for supported chains (used when no custom RPC URL is set).
@@ -402,88 +333,12 @@ _FALLBACK_RPC: dict[int, str] = {
 
 _TX_POLL_INTERVAL = 2.0  # seconds between eth_getTransactionReceipt polls
 
-# Circle-issued native USDC contracts (lowercase).
-_USDC_CONTRACTS: dict[int, str] = {
-    8453: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-    84532: "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
-}
-_ERC20_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
-_ERC20_TRANSFER_SELECTOR = "0xa9059cbb"
-_TX_HASH_PATTERN = re.compile(r"^0x[0-9a-fA-F]{64}$")
-
-UsdcTransferOutcome = Literal["confirmed", "reverted", "pending", "mismatch"]
-
 
 def _rpc_url_for_chain(chain_id: int) -> str:
     rpc_url = get_settings().base_rpc_url or _FALLBACK_RPC.get(chain_id, "")
     if not rpc_url:
         raise ValueError(f"No RPC URL available for chain_id={chain_id}. Set BASE_RPC_URL for reliable transaction verification.")
     return rpc_url
-
-
-async def _json_rpc(client: httpx.AsyncClient, url: str, method: str, params: list[Any]) -> Any:
-    resp = await client.post(url, json={"jsonrpc": "2.0", "method": method, "params": params, "id": 1})
-    resp.raise_for_status()
-    body = resp.json()
-    if body.get("error"):
-        raise RuntimeError(f"RPC {method} returned an error")
-    return body.get("result")
-
-
-async def check_usdc_transfer(
-    tx_hash: str,
-    *,
-    to_address: str,
-    amount_usdc: int,
-    chain_id: int,
-) -> UsdcTransferOutcome:
-    """Classify a submitted USDC transfer without polling.
-
-    Returns ``pending`` until the receipt's block is canonical and at or below the
-    ``finalized`` head. ``confirmed`` requires a USDC ``Transfer`` log paying exactly
-    *amount_usdc* to *to_address*; ``reverted`` requires the reverted tx to be the
-    matching USDC ``transfer`` call. Anything else is ``mismatch``.
-    """
-    usdc = _USDC_CONTRACTS.get(chain_id)
-    if usdc is None:
-        raise ValueError(f"No USDC contract known for chain_id={chain_id}")
-    if not _TX_HASH_PATTERN.match(tx_hash) or not _EIP55_PATTERN_AW.match(to_address) or amount_usdc <= 0:
-        return "mismatch"
-
-    rpc_url = _rpc_url_for_chain(chain_id)
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        receipt = await _json_rpc(client, rpc_url, "eth_getTransactionReceipt", [tx_hash])
-        if receipt is None or receipt.get("blockNumber") is None or not receipt.get("blockHash"):
-            return "pending"
-        finalized = await _json_rpc(client, rpc_url, "eth_getBlockByNumber", ["finalized", False])
-        if finalized is None or int(receipt["blockNumber"], 16) > int(finalized["number"], 16):
-            return "pending"
-        block = await _json_rpc(client, rpc_url, "eth_getBlockByNumber", [receipt["blockNumber"], False])
-        if block is None or str(block.get("hash", "")).lower() != str(receipt["blockHash"]).lower():
-            return "pending"
-
-        status = receipt.get("status")
-        if status == "0x0":
-            tx = await _json_rpc(client, rpc_url, "eth_getTransactionByHash", [tx_hash])
-            expected_input = _ERC20_TRANSFER_SELECTOR + to_address[2:].lower().rjust(64, "0") + format(amount_usdc, "064x")
-            if tx is not None and str(tx.get("to", "")).lower() == usdc and str(tx.get("input", "")).lower() == expected_input:
-                return "reverted"
-            return "mismatch"
-
-    if status != "0x1":
-        return "mismatch"
-    recipient = int(to_address, 16)
-    for log in receipt.get("logs") or []:
-        topics = log.get("topics") or []
-        if (
-            str(log.get("address", "")).lower() == usdc
-            and len(topics) == 3
-            and str(topics[0]).lower() == _ERC20_TRANSFER_TOPIC
-            and int(topics[2], 16) == recipient
-            and int(log.get("data") or "0x0", 16) == amount_usdc
-        ):
-            return "confirmed"
-    return "mismatch"
 
 
 async def verify_usdc_transfer(
@@ -499,7 +354,7 @@ async def verify_usdc_transfer(
         tx_hash: Hex transaction hash (``0x...``).
         chain_id: EIP-155 chain ID. Defaults to the configured CDP network.
         timeout_seconds: Max seconds to wait for a receipt. Defaults to
-            ``marketplace_tx_confirm_timeout_seconds`` from settings.
+            ``usdc_tx_confirm_timeout_seconds`` from settings.
 
     Returns:
         ``True`` if the transaction was mined with status ``0x1`` (success).
@@ -515,7 +370,7 @@ async def verify_usdc_transfer(
         chain_id = 84532 if settings.cdp_network == "base-sepolia" else 8453
 
     if timeout_seconds is None:
-        timeout_seconds = settings.marketplace_tx_confirm_timeout_seconds
+        timeout_seconds = settings.usdc_tx_confirm_timeout_seconds
 
     rpc_url = _rpc_url_for_chain(chain_id)
 
@@ -548,30 +403,3 @@ async def verify_usdc_transfer(
             if time.monotonic() >= deadline:
                 raise TimeoutError(f"Transaction {tx_hash} not mined within {timeout_seconds}s on chain {chain_id}")
             await asyncio.sleep(_TX_POLL_INTERVAL)
-
-
-async def get_settlement_wallet_balance_usdc(chain_id: int | None = None) -> int:
-    """Return the settlement CDP account's USDC balance in atomic units.
-
-    Used by the sweep loop to check whether the platform pool needs topping up.
-    Raises ``RuntimeError`` if CDP is not enabled/configured.
-    """
-    _require_cdp_enabled()
-    settings = get_settings()
-
-    if chain_id is None:
-        chain_id = 84532 if settings.cdp_network == "base-sepolia" else 8453
-
-    network = _chain_id_to_network(chain_id)
-    account_name = settings.marketplace_settlement_cdp_account
-
-    async with _get_cdp_client() as cdp:
-        account = await cdp.evm.get_or_create_account(name=account_name)
-        balances = await cdp.evm.list_token_balances(address=account.address, network=network)
-        for tb in balances:
-            symbol = getattr(tb, "symbol", "") or ""
-            if symbol.upper() == "USDC":
-                amt = getattr(tb, "amount", None)
-                if amt is not None:
-                    return int(Decimal(str(amt)) * Decimal("1_000_000"))
-    return 0

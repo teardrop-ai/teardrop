@@ -8,7 +8,7 @@ The eval harness runs task suites against the agent and reports quality, latency
 python -m evals.cli --suite smoke --base-url http://localhost:8000 --token <jwt>
 ```
 
-You can pass a suite name under evals/tasks (for example smoke, defi, wallet, research, marketplace, a2a) or an explicit path.
+You can pass a suite name under evals/tasks (for example smoke, defi, wallet, research, tool_discovery, a2a) or an explicit path.
 
 For rubric-based tasks, set `ANTHROPIC_API_KEY` so `scorer: "llm_judge"` can call the shared Anthropic client dependency already used by the agent stack.
 
@@ -120,14 +120,14 @@ for detecting redundant or unsafe fallbacks.
 
 | Scorer | Use Case | Tasks |
 |--------|----------|-------|
-| **contains** | Tool routing, fact retrieval, keyword verification | `smoke.*`, `defi.balance_check.001`, `defi.protocol_tvl.001`, `wallet.portfolio.001`, `marketplace.catalog.001`, `a2a.*` |
-| **llm_judge** | Comparison accuracy, summary quality, nuanced constraints, semantic gates | `defi.lending_rates.001`, `defi.consistent_yield.001`, `research.summary.001`, `marketplace.platform_tools.001` |
+| **contains** | Tool routing, fact retrieval, keyword verification | `smoke.*`, `defi.balance_check.001`, `defi.protocol_tvl.001`, `wallet.portfolio.001`, `a2a.*` |
+| **llm_judge** | Comparison accuracy, summary quality, nuanced constraints, semantic gates | `defi.lending_rates.001`, `defi.consistent_yield.001`, `research.summary.001`, `tool_discovery.wallet_risk.001` |
 
 **`llm_judge` tasks** require semantic correctness beyond keyword presence. For example:
 - `defi.lending_rates.001` — must compare APY across two protocols with concrete figures
 - `defi.consistent_yield.001` — must avoid short-term/spiky yield recommendations (keyword absence alone is insufficient)
 - `research.summary.001` — quality and conciseness are unmeasurable by substring matching
-- `marketplace.platform_tools.001` — must distinguish "platform tools do not require subscriptions" from incorrect claims (critical gate for API correctness)
+- `tool_discovery.wallet_risk.001` — must pick the intent-specific risk tool rather than a generic price or portfolio tool (critical gate for tool routing)
 
 **Contains fallback in CI**: All `llm_judge` tasks contain `expected_text_contains` keywords as a CI fallback. When running in CI under a test API key, the judge is skipped and the harness scores against keywords only. This catches gross failures but cannot verify semantic correctness — full fidelity requires a real `ANTHROPIC_API_KEY`.
 

@@ -1,6 +1,6 @@
 # Platform Tools Catalog
 
-Teardrop exposes built-in, metered tools through the marketplace catalog. Callers can invoke them:
+Teardrop exposes built-in, metered tools. Callers can invoke them:
 - Via the **MCP gateway** at `GET /tools/mcp` (direct tool invocation, billed per call).
 - As **tools called during agent runs** (via `POST /agent/run` when the agent decides to use them; billed in the run's usage cost).
 
@@ -44,22 +44,14 @@ fee stays a small share of each call; free tools stay at $0.000.
 
 Public A2A skills/tools and the MCP server card expose each built-in tool's
 description, tags, version, input schema, and output schema. Live MCP
-`tools/list` responses include the same observed quality summary after startup,
-plus `use_when`, `limitations`, and `alternatives` guidance rendered into each
-tool description.
-The live server refreshes reputation approximately every five minutes while
-running; availability of new scores depends on the configured reputation rollup.
-Programmatic MCP clients also receive structured reputation in each tool's
-`_meta` under the namespaced key `teardrop/reputation` (fields:
-`reputation_score`, `success_rate`, `sample_size`, `confidence`, `freshness`,
-`average_latency_ms`, and privacy-thresholded `unique_caller_count`). The key is
-omitted entirely for unrated tools, so clients should treat its absence as
-"unrated" rather than zero. The `/tools/mcp` gateway emits the same metadata,
-plus `_meta["teardrop/price"]`, for platform tools (bare names) and published
-org tools (`{org_slug}/{tool_name}`, Bearer and credit only). The MCP server card
-is projected from the same capability snapshot (`tools/capabilities.py`), so its
-platform-tool `_meta` matches `tools/list`. `/tools/mcp` is
-also the x402 endpoint for platform tools; the former `POST /mcp/v1` gateway was removed.
+`tools/list` responses include `use_when`, `limitations`, and `alternatives`
+guidance rendered into each tool description.
+Programmatic MCP clients receive structured pricing in each tool's `_meta`
+under the namespaced key `teardrop/price` (`{"cost_usdc": <atomic USDC>, "unit": "call"}`).
+The MCP server card is projected from the same capability snapshot
+(`tools/capabilities.py`), so its platform-tool `_meta` matches `tools/list`.
+`/tools/mcp` is the x402 endpoint for platform tools; the former `POST /mcp/v1`
+gateway was removed.
 Every registered tool defines `use_when`, `limitations`, and `alternatives`
 guidance to help agents choose the right capability and avoid redundant calls;
 this contract is enforced by `tests/unit/test_tool_definition_standard.py`.
@@ -69,14 +61,6 @@ skills/tools sections. LangChain tool binding carries `description` only, so eac
 description stays self-sufficient. Tool text is written for agent consumers —
 no env-var setup instructions or human-workflow assumptions; configuration
 guidance lives in [configuration.md](configuration.md).
-
-Marketplace discovery adds a commerce-facing `marketplace_description`,
-intent tags, the billed price, health, declared `output_schema`, and aggregate
-reputation (`null` when unrated). Browse these through
-`GET /marketplace/catalog`, `GET /marketplace/llms.txt`, and
-`GET /.well-known/reputation.json`. Community publishers can manage intent
-tags through the authenticated org-tool API; tags are normalized and bounded
-before being included in catalog search.
 
 The zero-cost `discover_agents` tool searches registered agent names, organization
 slugs, and active published tool names without fetching remote cards. Results are
@@ -142,4 +126,4 @@ All system tool implementations are under [tools/definitions/](tools/definitions
 | `assess_market_resolution` | Composite Polymarket resolution-risk verdict (`tradeable`, `ambiguous`, `avoid`, `insufficient_data`) from one Gamma API market read: resolution basis, UMA dispute state, rule-wording flags, and liquidity/spread executability. Accepts a market slug, numeric market id, or polymarket.com URL; results are cached for 120 seconds. |
 
 The internal `record_predictions` tool is registered for scheduled analysis but is
-not a caller-facing marketplace listing.
+not exposed as a caller-facing tool.

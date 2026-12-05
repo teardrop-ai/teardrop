@@ -66,7 +66,6 @@ async def test_preflight_requires_registered_target_and_allowlist(monkeypatch):
         fetchrow=AsyncMock(return_value={"org_id": "target-org"}),
     )
     settings = SimpleNamespace(
-        marketplace_enabled=True,
         a2a_delegation_enabled=True,
         a2a_delegation_billing_enabled=True,
     )

@@ -22,14 +22,11 @@ from teardrop.mcp_gateway._payments import (
     _ANON_FREE_TOOLS,
     _MPP_MALFORMED_CODE,
     _MPP_VERIFY_FAILED_CODE,
-    _bearer_required,
-    _is_community_tool,
     _mcp_payment_required,
     _meta_payment_header,
     _mpp_credential,
     _mpp_error,
     _wants_mcp_payment_signal,
-    _x402_payable,
 )
 from teardrop.mcp_gateway._transport import _jsonrpc_error, _listing_source_tag, _read_jsonrpc, _tool_call_name
 from tools.registry import MCP_MAX_COST_META_KEY
@@ -124,8 +121,6 @@ class _PaymentGateMixin:
 
         data = await _read_jsonrpc(request)
         tool_name = _tool_call_name(data)
-        if not _x402_payable(tool_name):
-            return _bearer_required(data.get("id"))
         # Phase 0 skipped MPP-bearing calls; re-apply the IP failure budget wherever they end up unpaid.
         mpp_bypassed_budget = self._carries_mpp_credential(request, data)
         if tool_name in _ANON_FREE_TOOLS:
@@ -318,7 +313,7 @@ class _PaymentGateMixin:
         overrides = await get_tool_pricing_overrides()
         pricing = await get_current_pricing()
         default_cost = pricing.tool_call_cost if pricing else 0
-        return await resolve_tool_cost(tool_name, overrides, default_cost, get_settings().marketplace_enabled)
+        return await resolve_tool_cost(tool_name, overrides, default_cost)
 
     @classmethod
     async def _x402_tool_requirements(cls, data: dict) -> list | None:
@@ -385,9 +380,8 @@ class _PaymentGateMixin:
         * x402 callers — return the pending tuple so the post-response hook can
           settle on-chain via ``settle_payment``. No credit verification
           applies (access is payment-gated, not org-gated).
-        * credit callers — check community tool existence/ownership and the
-          caller's optional ``teardrop/max_cost_usdc`` bound, then verify the
-          org's credit balance before allowing execution.
+        * credit callers — check the caller's optional ``teardrop/max_cost_usdc``
+          bound, then verify the org's credit balance before allowing execution.
 
         Returns:
             None — billing disabled or not a billable ``tools/call`` request.
@@ -428,7 +422,7 @@ class _PaymentGateMixin:
         if not tool_name:
             return None
 
-        from billing import is_promotional_credit, verify_credit
+        from billing import verify_credit
 
         tool_cost = await self._resolve_tool_cost(tool_name)
 
@@ -476,41 +470,6 @@ class _PaymentGateMixin:
             request.state.mcp_x402_reserved = True
             request.state.mcp_call_event_id = str(uuid.uuid4())
             return (org_id, tool_cost, tool_name, req_id)
-
-        # Verified-email promotional credit must not create author earnings
-        # through a direct marketplace MCP call. Platform tools are not
-        # author-owned and remain available on this rail.
-        if settings.onboarding_credit_enabled and _is_community_tool(tool_name) and await is_promotional_credit(org_id):
-            logger.info("mcp promotional credit blocked marketplace tool org_id=%s tool=%s", org_id, tool_name)
-            return JSONResponse(
-                status_code=403,
-                content=_jsonrpc_error(
-                    req_id,
-                    -32003,
-                    "Marketplace author tools require a funded credit balance.",
-                ),
-            )
-
-        if _is_community_tool(tool_name):
-            from marketplace import get_marketplace_tool_by_name
-
-            org_slug, bare_name = tool_name.split("/", 1)
-            tool_row = await get_marketplace_tool_by_name(bare_name, org_slug)
-            if tool_row is None:
-                return JSONResponse(
-                    status_code=404,
-                    content=_jsonrpc_error(req_id, -32601, f"Tool not found: {tool_name}"),
-                )
-            if tool_row.get("org_id") == org_id:
-                # Self-calls would debit the author with zero earnings; testing has its own unbilled route.
-                return JSONResponse(
-                    status_code=403,
-                    content=_jsonrpc_error(
-                        req_id,
-                        -32005,
-                        "Authors cannot call their own marketplace tool here; use POST /tools/test-webhook.",
-                    ),
-                )
 
         call_meta = params.get("_meta")
         max_cost = call_meta.get(MCP_MAX_COST_META_KEY) if isinstance(call_meta, dict) else None

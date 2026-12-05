@@ -97,7 +97,6 @@ TOPICS: dict[str, TopicConfig] = {
         report_source="local",
         default_scopes=(
             "billing",
-            "marketplace",
             "mcp_client",
             "org_tools",
             "teardrop/app.py",
@@ -117,7 +116,7 @@ TOPICS: dict[str, TopicConfig] = {
         label="Product roadmap research",
         directory="roadmap",
         report_source="local",
-        default_scopes=("README.md", "docs", "notes", "MARKETPLACE_ONBOARDING.md"),
+        default_scopes=("README.md", "docs", "notes"),
         focus=(
             "Identify user problems, existing capabilities, explicit planned work, dependencies, "
             "and evidence for prioritization. Separate shipped behavior from proposals and stale notes."
@@ -130,7 +129,6 @@ TOPICS: dict[str, TopicConfig] = {
         default_scopes=(
             "agent",
             "billing",
-            "marketplace",
             "mcp_client",
             "org_tools",
             "scheduling",

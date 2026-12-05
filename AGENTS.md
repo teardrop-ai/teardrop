@@ -13,7 +13,7 @@ Teardrop is a Python FastAPI service for autonomous agents: LangGraph execution,
 - **Lifecycle:** `teardrop/_lifespan.py::build_lifespan` opens the psycopg pool (`shared/db_pool.py::create_pool`), sets `app.state.pool`, applies migrations, initializes Redis, the graph checkpointer, and domain services, then starts background workers. Shutdown cancels workers and releases service references before closing the pools.
 - **Routing:** `teardrop/routers/__init__.py::register_routers` registers REST routers; nested admin/org routers live in `teardrop/routers/admin/` and `teardrop/routers/org/`. MCP mounts and middleware are configured in `teardrop/app.py`.
 - **Agent execution:** SSE: `teardrop/routers/agent.py` → `teardrop/agent_event_loop.py::stream_graph_events` → graph event streaming. Non-streaming: `teardrop/agent_runtime.py::run_agent_once` → `graph.ainvoke`. Both share run-context preparation and use `agent/graph.py`: planner ↔ tool executor → UI generator. Usage/settlement helpers live in `teardrop/usage.py` and `teardrop/agent_post_run.py`.
-- **Tools:** `tools/__init__.py` holds a module-level `registry = ToolRegistry()`. Built-ins live in `tools/definitions/`. Marketplace tools use qualified `org/tool` names.
+- **Tools:** `tools/__init__.py` holds a module-level `registry = ToolRegistry()`. Built-ins live in `tools/definitions/`. Org tools surface with qualified `org/tool` names in `/agent/tools`.
 - **Billing:** `billing/__init__.py` exposes public operations and synchronizes compatibility state/hooks with submodules. Prefer its public API; preserve existing facade-level patching patterns in tests.
 - **State:** `agent/state.py::AgentState` flows through the graph, backed by a Postgres checkpointer; `agent/runtime_context.py` supplies per-run `ContextVar` context. Redis rate limits can fall back to per-process counters (`teardrop/rate_limit.py`). Agent admission (`teardrop/concurrency.py`) is always process-local, not a Redis fallback.
 
@@ -26,7 +26,7 @@ Teardrop is a Python FastAPI service for autonomous agents: LangGraph execution,
 | `billing/` | x402/MPP/credit settlement facade |
 | `teardrop/routers/` | FastAPI REST routers, including `admin/` and `org/` |
 | `shared/` | DB pool and cross-cutting helpers |
-| `marketplace/`, `org_tools/`, `mcp_client/` | Paid catalog/execution, custom org tools, and outbound MCP sessions |
+| `org_tools/`, `mcp_client/` | Custom org tools and outbound MCP sessions |
 | `scheduling/`, `labeling/`, `evals/` | Scheduled/event-driven runs, prediction outcomes, and evaluation harness |
 | `migrations/versions/` | Active SQL migrations (`NNN_name.sql`). `migrations/archive/` is read-only history. |
 | `scripts/` | Ops, seed, release, and research CLIs |
@@ -65,7 +65,7 @@ CI checks lint, formatting, migration prefixes, and exported-spec drift. Scope a
 ## Code Conventions & Common Patterns
 - **Formatting:** ruff, line length 130, target py312. Every `.py` file starts with the BUSL-1.1 SPDX and copyright header; `CPY001` enforces it, including under `tests/`.
 - **Naming:** snake_case modules, `_private` helpers, `*Error` exception classes, `logger = logging.getLogger(__name__)`.
-- **Config:** `teardrop/config.py::Settings` reads `.env`; `get_settings()` caches the result. Clear that cache when tests change environment variables, and account for modules holding import-time settings references. Billing and marketplace flags default off. Defaults are not proof that a deployment or feature is configured correctly.
+- **Config:** `teardrop/config.py::Settings` reads `.env`; `get_settings()` caches the result. Clear that cache when tests change environment variables, and account for modules holding import-time settings references. Billing flags default off. Defaults are not proof that a deployment or feature is configured correctly.
 - **Module pools:** common pattern: `_pool`, `init_<domain>_db(pool)`, `close_<domain>_db()`, and `_get_pool()` raising when uninitialized (`teardrop/usage.py`, `teardrop/wallets.py`, `teardrop/retention.py`). Lifecycle functions may be synchronous or asynchronous; match the existing module.
 - **Dependency injection:** use existing FastAPI auth dependencies: `require_auth` (`teardrop/auth.py`), `require_admin`, `require_org_admin`, and `require_scope` (`teardrop/dependencies.py`). Tests also use `app.dependency_overrides`.
 - **Async:** request paths commonly use `async def`; keep blocking work off the event loop (e.g., `asyncio.to_thread` in `teardrop/a2a_client.py`). Preserve existing locks, run-slot leases, and cancellation/finalization behavior.

@@ -6,7 +6,7 @@ Node pipeline:
   planner_node  →  (tool_executor_node ↩)  →  ui_generator_node  →  END
 
 ─── planner_node ─────────────────────────────────────────────────────────────
-Calls the LLM with all bound tools (platform + org + MCP + marketplace).
+Calls the LLM with all bound tools (platform + org + MCP).
 Reads: messages, slots, plan, _org_tools, _llm_config, _usage, _excluded_tool_names.
 Writes: task_status, plan, _usage (token counts via _accumulate_usage, per-turn
 attribution for multi-provider turns), _synthesis_forced.
@@ -15,8 +15,8 @@ synthesis when all tool calls were suppressed.
 
 ─── tool_executor_node ───────────────────────────────────────────────────────
 Executes all pending tool calls from the latest AIMessage in parallel.
-Writes: billable_tool_calls, billable_tool_names (used for marketplace earnings
-and the USAGE_SUMMARY SSE event), failed_tool_calls, tool_iterations,
+Writes: billable_tool_calls, billable_tool_names (used for cost accounting and
+the USAGE_SUMMARY SSE event), failed_tool_calls, tool_iterations,
 delegation_spend_usdc. Within-run deduplication: identical (tool_name, args)
 calls are suppressed. Per-tool call-count guards (agent_tool_max_calls_per_run)
 enforced here.

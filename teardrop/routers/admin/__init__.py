@@ -12,7 +12,6 @@ URL paths are unchanged. Sub-modules:
   - tools:       org tool & MCP server inspection
   - memory:      org memory inspection & purge
   - a2a:         A2A delegation allowlist management
-  - marketplace: withdrawal & settlement operations
 
 The master ``router`` mounts each sub-module's router so registration in
 ``teardrop.routers.__init__`` (``admin.router``) keeps working unchanged.
@@ -26,7 +25,6 @@ from teardrop.routers.admin import (
     a2a,
     billing,
     identity,
-    marketplace,
     memory,
     tools,
     usage,
@@ -39,6 +37,5 @@ router.include_router(billing.router)
 router.include_router(tools.router)
 router.include_router(memory.router)
 router.include_router(a2a.router)
-router.include_router(marketplace.router)
 
 __all__ = ["router"]

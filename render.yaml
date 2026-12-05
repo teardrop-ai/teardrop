@@ -142,16 +142,6 @@ services:
       - key: MCP_X402_ENABLED
         value: "true"
 
-      # ── Marketplace: Paid MCP tool hosting + author revenue share ────────
-      - key: MARKETPLACE_ENABLED
-        value: "true"
-
-      - key: MARKETPLACE_DEFAULT_REVENUE_SHARE_BPS
-        value: "7000"
-
-      - key: MARKETPLACE_SETTLEMENT_CHAIN_ID
-        value: "8453"
-
       # ── Optional: CoinGecko API key ───────────────────────────────────────────
       - key: COINGECKO_API_KEY
         sync: false

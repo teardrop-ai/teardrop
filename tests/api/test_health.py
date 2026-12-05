@@ -201,22 +201,6 @@ async def test_agent_card_hides_disabled_event_trigger_control_plane(api_client,
 
 
 @pytest.mark.anyio
-async def test_agent_card_includes_public_tool_reputation(api_client):
-    from tools.capabilities import build_capability_manifest, set_capability_manifest
-
-    metrics = {"reputation_score": 0.93, "success_rate": 0.97}
-    set_capability_manifest(build_capability_manifest({"platform/assess_counterparty_risk": metrics}))
-
-    response = await api_client.get("/.well-known/agent-card.json")
-
-    body = response.json()
-    risk_tool = next(tool for tool in body["tools"] if tool["name"] == "assess_counterparty_risk")
-    risk_skill = next(skill for skill in body["skills"] if skill["id"] == "assess_counterparty_risk")
-    assert risk_tool["reputation"] == metrics
-    assert risk_skill["reputation"] == metrics
-
-
-@pytest.mark.anyio
 async def test_deprecated_capability_is_flagged_on_agent_card_and_hidden_from_mcp_card(api_client):
     from tools.capabilities import Capability, set_capability_manifest
 
@@ -243,121 +227,26 @@ async def test_deprecated_capability_is_flagged_on_agent_card_and_hidden_from_mc
 
 
 @pytest.mark.anyio
-async def test_public_reputation_metadata_and_cache(api_client, monkeypatch):
-    snapshot = {
-        "generated_at": "2026-08-02T12:00:00+00:00",
-        "tools": {
-            "acme/oracle": {
-                "reputation_score": 0.91,
-                "success_rate": 0.96,
-                "sample_size": 12.5,
-                "confidence": 0.71,
-                "freshness": 1.0,
-                "average_latency_ms": 85.0,
-            }
-        },
-    }
-    monkeypatch.setattr(
-        "teardrop.routers.discovery.get_public_reputation_snapshot",
-        AsyncMock(return_value=snapshot),
-    )
-
-    response = await api_client.get("/.well-known/reputation.json")
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "schema_version": "1.0",
-        "generated_at": snapshot["generated_at"],
-        "methodology_url": "http://test/docs",
-        "tools": [{"qualified_tool_name": "acme/oracle", **snapshot["tools"]["acme/oracle"]}],
-    }
-    assert "unique_caller_count" not in response.json()["tools"][0]
-    assert response.headers["cache-control"] == "public, max-age=300"
-
-    cached_response = await api_client.get(
-        "/.well-known/reputation.json",
-        headers={"If-None-Match": response.headers["etag"]},
-    )
-    assert cached_response.status_code == 304
-
-
-@pytest.mark.anyio
-async def test_registry_benefits_metadata_and_cache(api_client, test_settings):
-    test_settings.marketplace_enabled = True
-
+async def test_registry_benefits_metadata_and_cache(api_client):
     response = await api_client.get("/.well-known/registry-benefits.json")
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "public, max-age=300"
     body = response.json()
     assert body["schema_version"] == "1.0"
-    assert body["registration"]["endpoint"] == "http://test/marketplace/agent-registration"
-    assert body["registration"]["auth"] == ["org_admin", "org_bound_client_credentials"]
     assert {benefit["id"] for benefit in body["benefits"]} == {
         "directory_discovery",
         "planner_discovery",
         "outcome_reputation",
     }
     assert "guaranteed inbound calls or revenue" in body["does_not_provide"]
+    assert "/marketplace/" not in response.text
 
     cached_response = await api_client.get(
         "/.well-known/registry-benefits",
         headers={"If-None-Match": response.headers["etag"]},
     )
     assert cached_response.status_code == 304
-
-
-@pytest.mark.anyio
-async def test_registry_benefits_hidden_when_marketplace_disabled(api_client, test_settings):
-    test_settings.marketplace_enabled = False
-
-    response = await api_client.get("/.well-known/registry-benefits.json")
-
-    assert response.status_code == 404
-
-
-@pytest.mark.anyio
-async def test_agent_card_marketplace_discovery(api_client, test_settings):
-    test_settings.marketplace_enabled = True
-
-    resp = await api_client.get("/.well-known/agent-card.json")
-
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["capabilities"]["marketplace"] == {
-        "enabled": True,
-        "catalog_endpoint": "/marketplace/catalog",
-        "authors_endpoint": "/marketplace/authors",
-        "agents_endpoint": "/marketplace/agents",
-        "agent_directory_endpoint": "/marketplace/agents",
-        "quote_endpoint": "/marketplace/quote?tool={qualified_name}",
-        "author_catalog_endpoint": "/marketplace/catalog?org_slug={org_slug}",
-        "self_inventory_endpoint": "/agent/tools",
-        "agent_registration_endpoint": "/marketplace/agent-registration",
-        "registration_benefits_endpoint": "/.well-known/registry-benefits.json",
-        "mcp_gateway_endpoint": "/tools/mcp",
-        "registration": {
-            "author_config_endpoint": "/marketplace/author-config",
-            "tool_registration_endpoint": "/tools",
-            "auth": "siwe_or_admin",
-            "wallet_binding": "siwe_self",
-        },
-    }
-    assert body["endpoints"]["marketplace_catalog"] == "/marketplace/catalog"
-    assert body["endpoints"]["marketplace_authors"] == "/marketplace/authors"
-    assert body["endpoints"]["marketplace_quote"] == "/marketplace/quote"
-
-
-@pytest.mark.anyio
-async def test_agent_card_omits_marketplace_when_disabled(api_client, test_settings):
-    test_settings.marketplace_enabled = False
-
-    resp = await api_client.get("/.well-known/agent-card.json")
-
-    assert resp.status_code == 200
-    body = resp.json()
-    assert "marketplace" not in body["capabilities"]
-    assert "marketplace_catalog" not in body["endpoints"]
 
 
 @pytest.mark.anyio
@@ -500,19 +389,9 @@ async def test_x402_discovery_metadata(api_client, test_settings, monkeypatch):
 @pytest.mark.anyio
 @pytest.mark.parametrize("mcp_x402_enabled", [True, False])
 async def test_x402_discovery_lists_priced_payable_mcp_tools(api_client, test_settings, mcp_x402_enabled):
-    from types import SimpleNamespace
-
     from tools.capabilities import Capability, build_capability_manifest, set_capability_manifest
 
     test_settings.mcp_x402_enabled = mcp_x402_enabled
-    community = SimpleNamespace(
-        qualified_name="acme/weather",
-        tool_type="community",
-        marketplace_description="Weather lookup",
-        input_schema={"type": "object"},
-        output_schema=None,
-        cost_usdc=5_000,
-    )
     retired = Capability(
         name="retired_tool",
         qualified_name="platform/retired_tool",
@@ -523,7 +402,7 @@ async def test_x402_discovery_lists_priced_payable_mcp_tools(api_client, test_se
         x402_payable=True,
         deprecated=True,
     )
-    manifest = build_capability_manifest(prices={"web_search": 15_000, "calculate": 0}, community=[community])
+    manifest = build_capability_manifest(prices={"web_search": 15_000, "calculate": 0})
     set_capability_manifest((*manifest, retired))
 
     body = (await api_client.get("/.well-known/x402")).json()
@@ -745,56 +624,19 @@ async def test_mcp_server_card(api_client, test_settings):
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("marketplace_enabled", [True, False])
-async def test_mcp_server_card_points_community_tools_to_tools_mcp(api_client, test_settings, marketplace_enabled):
-    """The card lists platform tools; community tools are advertised on the same /tools/mcp gateway."""
-    from tools import registry
-
-    test_settings.marketplace_enabled = marketplace_enabled
-    body = (await api_client.get("/.well-known/mcp/server-card.json")).json()
-
-    assert {tool["name"] for tool in body["tools"]} <= {tool.name for tool in registry.list_latest()}
-    if marketplace_enabled:
-        assert body["marketplace"] == {
-            "mcp_url": "http://test/tools/mcp",
-            "authentication": {"required": True, "schemes": ["bearer"]},
-        }
-    else:
-        assert "marketplace" not in body
-
-
-@pytest.mark.anyio
 async def test_mcp_server_card_projects_capability_snapshot(api_client):
-    """The card mirrors live tools/list pricing and reputation but stays platform-only."""
-    from types import SimpleNamespace
-
+    """The card mirrors live tools/list pricing but stays platform-only."""
     from tools.capabilities import build_capability_manifest, set_capability_manifest
 
-    community = SimpleNamespace(
-        qualified_name="acme/weather",
-        tool_type="community",
-        marketplace_description="Weather lookup",
-        input_schema={"type": "object"},
-        output_schema=None,
-        cost_usdc=5_000,
-    )
-    set_capability_manifest(
-        build_capability_manifest(
-            {"platform/web_search": {"reputation_score": 0.9, "sample_size": 5}},
-            {"web_search": 15_000},
-            [community],
-        )
-    )
+    set_capability_manifest(build_capability_manifest({"web_search": 15_000}))
 
     body = (await api_client.get("/.well-known/mcp/server-card.json")).json()
 
     tools = {tool["name"]: tool for tool in body["tools"]}
-    assert "acme/weather" not in tools
-    assert tools["web_search"]["reputation"] == {"reputation_score": 0.9, "sample_size": 5}
     assert tools["web_search"]["_meta"] == {
-        "teardrop/reputation": {"reputation_score": 0.9, "sample_size": 5},
         "teardrop/price": {"cost_usdc": 15_000, "unit": "call"},
     }
+    assert "reputation" not in tools["web_search"]
     assert "_meta" not in tools["get_wallet_portfolio"]
 
 
@@ -829,8 +671,6 @@ async def test_oauth_protected_resource_metadata(api_client):
 
 @pytest.mark.anyio
 async def test_root_llms_txt(api_client, test_settings):
-    test_settings.marketplace_enabled = True
-
     resp = await api_client.get("/llms.txt")
 
     assert resp.status_code == 200
@@ -838,25 +678,15 @@ async def test_root_llms_txt(api_client, test_settings):
     assert resp.headers["cache-control"] == "public, max-age=3600"
     assert "# Teardrop" in resp.text
     assert "http://test/.well-known/agent-card.json" in resp.text
-    assert "http://test/.well-known/reputation.json" in resp.text
     assert "http://test/.well-known/registry-benefits.json" in resp.text
-    assert "http://test/marketplace/llms.txt" in resp.text
+    assert "reputation.json" not in resp.text
+    assert "/marketplace/" not in resp.text
 
 
 @pytest.mark.anyio
 async def test_root_llms_txt_lists_callable_platform_tools_from_manifest(api_client):
-    from types import SimpleNamespace
-
     from tools.capabilities import Capability, build_capability_manifest, set_capability_manifest
 
-    community = SimpleNamespace(
-        qualified_name="acme/weather",
-        tool_type="community",
-        marketplace_description="Weather lookup",
-        input_schema={"type": "object"},
-        output_schema=None,
-        cost_usdc=5_000,
-    )
     retired = Capability(
         name="retired_tool",
         qualified_name="platform/retired_tool",
@@ -866,7 +696,7 @@ async def test_root_llms_txt_lists_callable_platform_tools_from_manifest(api_cli
         x402_payable=True,
         deprecated=True,
     )
-    manifest = build_capability_manifest(prices={"web_search": 15_000, "calculate": 0}, community=[community])
+    manifest = build_capability_manifest(prices={"web_search": 15_000, "calculate": 0})
     set_capability_manifest((*manifest, retired))
 
     text = (await api_client.get("/llms.txt")).text

@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -12,10 +11,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from billing import get_current_pricing, get_tool_pricing_overrides, resolve_tool_cost
-from marketplace import get_marketplace_catalog, get_subscribed_tools_catalog
 from org_tools import list_org_tools
 from teardrop.agent_schemas import _normalize_exclusion_name
-from teardrop.config import get_settings
 from teardrop.dependencies import _require_org_id, require_auth
 from teardrop.tool_exclusions import add_org_tool_exclusion, list_org_tool_exclusions, remove_org_tool_exclusion
 
@@ -27,15 +24,10 @@ class AgentToolItem(BaseModel):
 
     name: str
     qualified_name: str
-    source: Literal["platform", "org", "marketplace"] = Field(
-        ..., description="Tool source: platform built-in, org-owned tool, or pinned community marketplace tool."
-    )
-    access_mode: Literal["included", "subscribed"] = Field(
+    source: Literal["org"] = Field(..., description="Tool source: org-owned tool.")
+    access_mode: Literal["included"] = Field(
         ...,
-        description=(
-            "Agent-run selection: included means no marketplace pin is needed; subscribed is the legacy value for pinned. "
-            "Neither means free or payment-authorized. Pins are not required for direct MCP calls."
-        ),
+        description="Agent-run selection. Inclusion does not mean free or payment-authorized.",
     )
     display_name: str
     description: str
@@ -47,50 +39,26 @@ class AgentToolItem(BaseModel):
 async def list_agent_tools(
     payload: dict = Depends(require_auth),
 ) -> JSONResponse:
-    """Return the org's platform, org-owned, and pinned community tool inventory.
+    """Return the org-owned tool inventory.
 
     Inventory does not guarantee runtime injection or execution: schema drift,
     tool policy, or runtime failures can prevent use. Billing applies separately.
     """
     org_id = _require_org_id(payload)
-    settings = get_settings()
 
     tool_overrides = await get_tool_pricing_overrides()
     pricing = await get_current_pricing()
     default_cost = pricing.tool_call_cost if pricing else 0
 
-    if settings.marketplace_enabled:
-        platform_tools, org_tools, subscribed_tools = await asyncio.gather(
-            get_marketplace_catalog(tool_overrides, default_cost, org_slug="platform"),
-            list_org_tools(org_id),
-            get_subscribed_tools_catalog(org_id, tool_overrides, default_cost),
-        )
-    else:
-        org_tools = await list_org_tools(org_id)
-        platform_tools = []
-        subscribed_tools = []
+    org_tools = await list_org_tools(org_id)
 
     tools: list[AgentToolItem] = []
-
-    for tool in platform_tools:
-        tools.append(
-            AgentToolItem(
-                name=tool.name,
-                qualified_name=tool.qualified_name,
-                source="platform",
-                access_mode="included",
-                display_name=tool.display_name or tool.name,
-                description=tool.marketplace_description or tool.description,
-                cost_usdc=tool.cost_usdc,
-                input_schema=tool.input_schema,
-            )
-        )
 
     for tool in org_tools:
         if not tool.is_active:
             continue
         qualified_name = f"org/{tool.name}"
-        cost_usdc = await resolve_tool_cost(tool.name, tool_overrides, default_cost, settings.marketplace_enabled)
+        cost_usdc = await resolve_tool_cost(tool.name, tool_overrides, default_cost)
         tools.append(
             AgentToolItem(
                 name=tool.name,
@@ -100,20 +68,6 @@ async def list_agent_tools(
                 display_name=tool.name,
                 description=tool.description,
                 cost_usdc=cost_usdc,
-                input_schema=tool.input_schema,
-            )
-        )
-
-    for tool in subscribed_tools:
-        tools.append(
-            AgentToolItem(
-                name=tool.name,
-                qualified_name=tool.qualified_name,
-                source="marketplace",
-                access_mode="subscribed",
-                display_name=tool.display_name or tool.name,
-                description=tool.marketplace_description or tool.description,
-                cost_usdc=tool.cost_usdc,
                 input_schema=tool.input_schema,
             )
         )

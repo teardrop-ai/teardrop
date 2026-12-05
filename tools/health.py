@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: BUSL-1.1
 # Copyright (c) 2026 Teardrop AI. All rights reserved.
-"""Redis-backed circuit breaker for marketplace / org-tool webhooks.
+"""Redis-backed circuit breaker for org-tool webhooks.
 
 Single responsibility: count consecutive failures inside a sliding window and
 report when a tool should be auto-deactivated.  All state lives in Redis under

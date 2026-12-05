@@ -16,7 +16,6 @@ from psycopg import AsyncConnection
 from agent.graph import close_checkpointer, get_graph, init_checkpointer
 from billing import close_billing, init_billing
 from labeling import close_labeling_db, init_labeling_db
-from marketplace import close_marketplace_db, init_marketplace_db
 from mcp_client import close_mcp_client_db, init_mcp_client_db
 from org_tools import close_org_tools_db, init_org_tools_db
 from scheduling import close_scheduling_db, init_scheduling_db, scheduled_runs_tick
@@ -33,7 +32,6 @@ from teardrop._background_tasks import (
     _prewarm_cache_prefixes,
     _record_recovered_a2a_task_audits,
     _refresh_token_cleanup_loop,
-    _reputation_rollup_loop,
     _retention_sweep_loop,
     _run_periodic,
     _settlement_retry_loop,
@@ -116,7 +114,6 @@ def build_lifespan(validate_production_config: Callable[[Settings], None]):
         await init_org_tools_db(pool)
         await init_mcp_client_db(pool)
         await init_memory_db(pool)
-        await init_marketplace_db(pool)
         await init_llm_config_db(pool)
         await init_benchmarks_db(pool)
         await init_model_catalogue_db(pool)
@@ -160,12 +157,6 @@ def build_lifespan(validate_production_config: Callable[[Settings], None]):
             bg_tasks.append(asyncio.create_task(_onboarding_credit_outbox_loop()))
         if settings.memory_enabled and settings.memory_ttl_days > 0:
             bg_tasks.append(asyncio.create_task(_memory_cleanup_loop()))
-        if settings.marketplace_auto_sweep_enabled:
-            from marketplace import _marketplace_sweep_loop
-
-            bg_tasks.append(asyncio.create_task(_marketplace_sweep_loop()))
-        if settings.reputation_rollup_enabled:
-            bg_tasks.append(asyncio.create_task(_reputation_rollup_loop()))
         if settings.retention_sweep_enabled:
             bg_tasks.append(asyncio.create_task(_retention_sweep_loop()))
         if settings.funnel_telemetry_enabled:
@@ -215,7 +206,6 @@ def build_lifespan(validate_production_config: Callable[[Settings], None]):
         await close_benchmarks_db()
         await close_model_catalogue_db()
         await close_llm_config_db()
-        await close_marketplace_db()
         await close_scheduling_db()
         await close_retention_db()
         await close_tool_exclusions_db()

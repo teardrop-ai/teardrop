@@ -96,7 +96,7 @@ async def _resolve_self_serve_request(org_id: str, body: OrgCreateA2AAgentReques
     if listing_org_id is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only agents listed in the marketplace registry can be added without an org admin.",
+            detail="Only agents listed in the agent registry can be added without an org admin.",
         )
     if listing_org_id == org_id:
         raise HTTPException(
@@ -148,7 +148,7 @@ async def add_a2a_agent(
     """Add a trusted A2A agent to the authenticated org's allowlist.
 
     Org admins may add any URL with any settings. Other members may add only an
-    agent listed in the marketplace registry; those rows are forced to x402-only
+    agent listed in the agent registry; those rows are forced to x402-only
     payment, no JWT forwarding, and a cap within the global delegation limit.
     """
     org_id = _require_org_id(payload)

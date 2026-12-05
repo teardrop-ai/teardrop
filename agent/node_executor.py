@@ -254,8 +254,8 @@ async def tool_executor_node(state: AgentState) -> dict[str, Any]:
       * ``billable_tool_calls`` — calls whose outcome is billable: successful tools and tool-reported
         business errors; excludes infrastructure failures (timeout, upstream_unavailable, validation_error,
         blocked, delegation cap) and unexpected executor exceptions (used for cost accounting)
-      * ``billable_tool_names`` — tool names that ran (used for marketplace earnings
-        recording and the USAGE_SUMMARY SSE event)
+      * ``billable_tool_names`` — tool names that ran (used for cost accounting
+        and the USAGE_SUMMARY SSE event)
       * ``failed_tool_calls`` / ``failed_tool_names`` — for diagnostics
       * ``delegation_spend_usdc`` — accumulated cost from ``delegate_to_agent`` calls
 

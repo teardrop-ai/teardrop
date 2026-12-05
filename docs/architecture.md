@@ -27,7 +27,7 @@ Conversation history persists across turns via `AsyncPostgresSaver` (Postgres-ba
 
 ### Scaling And Admission
 
-Each application process admits at most `AGENT_MAX_CONCURRENT_RUNS` active streaming and non-streaming runs. Admission is immediate: saturated HTTP entry points return `503` with `Retry-After`, and durable scheduled execution re-queues the occurrence instead of building an in-memory queue. Best-effort tool-call and memory telemetry has a separate bounded registry; financial settlement and marketplace earnings remain awaited and non-droppable.
+Each application process admits at most `AGENT_MAX_CONCURRENT_RUNS` active streaming and non-streaming runs. Admission is immediate: saturated HTTP entry points return `503` with `Retry-After`, and durable scheduled execution re-queues the occurrence instead of building an in-memory queue. Best-effort tool-call and memory telemetry has a separate bounded registry; financial settlement remains awaited and non-droppable.
 
 Horizontal deployments require shared Redis so rate limits, SIWE nonces, and pricing caches remain coherent. Settlement retries atomically lease due rows before performing credit debits, preventing two instances from processing the same retry while allowing a crashed worker's lease to expire.
 
@@ -39,7 +39,7 @@ $$
 
 The Render Blueprint runs a single Standard (`1c-2g`) instance with `PG_POOL_MAX_SIZE=6`, for an application upper bound of 7 database connections before external administration or migration connections. The blueprint can be scaled to additional instances; each instance adds one checkpointer connection and one pool, so the connection budget above must be rechecked when scaling.
 
-Planner and executor nodes receive executable org, MCP, and marketplace tool wrappers through `agent/runtime_context.py`. This request-scoped context is isolated across concurrent tasks and is never serialized into checkpoints. `agent/runtime_events.py` translates LangGraph events into framework-neutral runtime events before the SSE layer consumes them; LangGraph-specific metadata does not cross that boundary.
+Planner and executor nodes receive executable platform, org, and MCP tool wrappers through `agent/runtime_context.py`. This request-scoped context is isolated across concurrent tasks and is never serialized into checkpoints. `agent/runtime_events.py` translates LangGraph events into framework-neutral runtime events before the SSE layer consumes them; LangGraph-specific metadata does not cross that boundary.
 
 ### Retention And Data Tiers
 
@@ -53,7 +53,7 @@ Each graph invocation records its thread in `checkpoint_thread_activity` before 
 | `org_tool_events` with `executed` or `failed` event types | Disposable execution telemetry; 90 days by default |
 | `telemetry_run_starts` | Run-source completeness denominator; 120 days by default |
 | Expired `siwe_login_sessions` | Deleted every retention pass because they can contain short-lived token material |
-| `usage_events`, `org_credit_ledger`, settlements, Stripe events, marketplace earnings/withdrawals, `a2a_inbound_events` | Immutable financial or audit records; never swept |
+| `usage_events`, `org_credit_ledger`, settlements, Stripe events, `a2a_inbound_events` | Immutable financial or audit records; never swept |
 | `tool_call_events`, `run_decisions` | Long-lived ML and routing telemetry; each row carries `source` (`api`, `schedule`, `trigger`, or `a2a`); never swept |
 | `labeling_predictions`, targets, and results | Structured ML labels; 365 days by default via `LABELING_RETENTION_DAYS`; never mixed with billing ledgers. Predictions with a commitment leaf, together with their targets and results, are never swept |
 
@@ -92,10 +92,6 @@ Public tasks are ordinary labeling definitions with `config.public = true`. A da
 - **Overrides:** on committed predictions, overrides are append-only and cannot pre-empt automatic scoring.
 
 ---
-
-### Marketplace Withdrawal Settlement
-
-Marketplace earnings are claimed in a short database transaction before CDP network I/O. The withdrawal then moves through `pending` → `in_flight` → `settled` or `failed`; `in_flight` claims are excluded from automatic sweeps. Claimed earnings carry their withdrawal ID, so reset can release only the affected rows. A confirmation timeout is never retried automatically because the transfer may already have been broadcast. Each sweep-loop tick first reconciles `in_flight` rows that recorded a `tx_hash`: once the receipt's block is canonical and at or below the `finalized` head, a USDC `Transfer` log paying the claimed amount to the settlement wallet marks the row `settled`, and a reverted USDC `transfer` call with the same recipient and amount releases the earnings as a normal `failed` attempt with backoff. Unfinalized receipts are checked on later ticks. Rows with no `tx_hash` or any on-chain mismatch stay `in_flight` for an administrator; mismatches are logged at ERROR once and checked after other rows, so they cannot block newer withdrawals.
 
 ## Streaming & Server-Sent Events (`teardrop/routers/agent.py`)
 

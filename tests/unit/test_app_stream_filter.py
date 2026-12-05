@@ -176,7 +176,7 @@ def test_normalize_exclusion_name_org_prefix():
     assert _normalize_exclusion_name("org/my_tool") == "my_tool"
 
 
-def test_normalize_exclusion_name_mcp_and_marketplace_passthrough():
+def test_normalize_exclusion_name_qualified_passthrough():
     assert _normalize_exclusion_name("github__list_repos") == "github__list_repos"
     assert _normalize_exclusion_name("acme/sentiment") == "acme/sentiment"
 

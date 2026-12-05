@@ -13,22 +13,22 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
-from marketplace.models import MarketplaceCategory
 from org_tools import (
     OrgTool,
+    ToolCategory,
     create_org_tool,
     delete_org_tool,
     get_org_tool,
     invalidate_org_tools_cache,
     list_org_tools,
-    normalize_marketplace_tags,
+    normalize_tool_tags,
     normalize_webhook_response,
     update_org_tool,
     validate_safe_schema_subset,
 )
 from shared.db_pool import UniqueViolation
 from teardrop.config import get_settings
-from teardrop.dependencies import _require_org_id, require_auth, require_machine_scope
+from teardrop.dependencies import _require_org_id, require_auth
 from teardrop.rate_limit import _enforce_rate_limit
 from tools import registry
 
@@ -36,19 +36,6 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 router = APIRouter()
-
-_require_publish_scope = require_machine_scope("publish")
-
-
-async def _require_publish_scope_for_tool(payload: dict, tool_id: str, org_id: str, *, publishing: bool) -> None:
-    """Machine credentials need publish scope to publish or mutate an already-published tool."""
-    if payload.get("auth_method") != "client_credentials":
-        return
-    if not publishing:
-        current = await get_org_tool(tool_id, org_id)
-        publishing = current is not None and current.publish_as_mcp
-    if publishing:
-        await _require_publish_scope(payload)
 
 
 def _validate_webhook_url(url: str) -> None:
@@ -85,9 +72,7 @@ class CreateOrgToolRequest(BaseModel):
     auth_header_name: str | None = Field(default=None, max_length=64)
     auth_header_value: str | None = Field(default=None, max_length=4096)
     timeout_seconds: int = Field(default=10, ge=1, le=30)
-    publish_as_mcp: bool = False
-    marketplace_description: str | None = Field(default=None, max_length=1000)
-    category: MarketplaceCategory = ""
+    category: ToolCategory = ""
     tags: list[str] = Field(default_factory=list, max_length=20)
     base_price_usdc: int | None = Field(
         default=None, ge=0, le=100_000_000, description="Atomic USDC per call; null = platform default, 0 = free."
@@ -96,7 +81,7 @@ class CreateOrgToolRequest(BaseModel):
     @field_validator("tags")
     @classmethod
     def _normalize_tags(cls, value: list[str]) -> list[str]:
-        return normalize_marketplace_tags(value)
+        return normalize_tool_tags(value)
 
 
 class UpdateOrgToolRequest(BaseModel):
@@ -108,9 +93,7 @@ class UpdateOrgToolRequest(BaseModel):
     auth_header_value: str | None = None
     timeout_seconds: int | None = Field(default=None, ge=1, le=30)
     is_active: bool | None = None
-    publish_as_mcp: bool | None = None
-    marketplace_description: str | None = Field(default=None, max_length=1000)
-    category: MarketplaceCategory | None = None
+    category: ToolCategory | None = None
     tags: list[str] | None = Field(default=None, max_length=20)
     base_price_usdc: int | None = Field(
         default=None, ge=0, le=100_000_000, description="Send null to revert to the platform default price."
@@ -119,7 +102,7 @@ class UpdateOrgToolRequest(BaseModel):
     @field_validator("tags")
     @classmethod
     def _normalize_tags(cls, value: list[str] | None) -> list[str] | None:
-        return normalize_marketplace_tags(value) if value is not None else None
+        return normalize_tool_tags(value) if value is not None else None
 
 
 class OrgToolResponse(BaseModel):
@@ -136,8 +119,6 @@ class OrgToolResponse(BaseModel):
     has_auth: bool
     timeout_seconds: int
     is_active: bool
-    publish_as_mcp: bool
-    marketplace_description: str
     category: str
     tags: list[str]
     base_price_usdc: int | None
@@ -193,8 +174,6 @@ def _org_tool_to_response(tool: OrgTool) -> dict[str, Any]:
         "has_auth": tool.has_auth,
         "timeout_seconds": tool.timeout_seconds,
         "is_active": tool.is_active,
-        "publish_as_mcp": tool.publish_as_mcp,
-        "marketplace_description": tool.marketplace_description,
         "category": tool.category,
         "tags": tool.tags,
         "base_price_usdc": tool.base_price_usdc,
@@ -211,8 +190,6 @@ async def create_tool(
     """Register a custom webhook-backed tool for the authenticated org."""
     from jsonschema import Draft7Validator, SchemaError  # noqa: PLC0415
 
-    if body.publish_as_mcp:
-        await _require_publish_scope(payload)
     org_id = _require_org_id(payload)
     user_id: str = payload.get("sub", "")
 
@@ -247,12 +224,6 @@ async def create_tool(
                 detail=f"Unsupported output_schema features: {'; '.join(out_subset_errors[:5])}",
             )
 
-    if body.publish_as_mcp and body.output_schema is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="output_schema is required when publish_as_mcp is true.",
-        )
-
     _validate_webhook_url(body.webhook_url)
 
     # Global name collision check
@@ -281,8 +252,6 @@ async def create_tool(
             auth_header_value=body.auth_header_value,
             timeout_seconds=body.timeout_seconds,
             actor_id=user_id,
-            publish_as_mcp=body.publish_as_mcp,
-            marketplace_description=body.marketplace_description or "",
             category=body.category,
             tags=body.tags,
             base_price_usdc=body.base_price_usdc,
@@ -333,7 +302,6 @@ async def patch_tool(
     from jsonschema import Draft7Validator, SchemaError  # noqa: PLC0415
 
     org_id = _require_org_id(payload)
-    await _require_publish_scope_for_tool(payload, tool_id, org_id, publishing=body.publish_as_mcp is True)
     user_id: str = payload.get("sub", "")
 
     # SSRF check if webhook_url is being changed
@@ -370,14 +338,6 @@ async def patch_tool(
                 detail=f"Unsupported output_schema features: {'; '.join(out_subset_errors[:5])}",
             )
 
-    if body.publish_as_mcp is True and body.output_schema is None:
-        current_tool = await get_org_tool(tool_id, org_id)
-        if current_tool is not None and current_tool.output_schema is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="output_schema is required when publish_as_mcp is true.",
-            )
-
     kwargs: dict[str, Any] = {}
     _updatable = (
         "description",
@@ -388,8 +348,6 @@ async def patch_tool(
         "auth_header_value",
         "timeout_seconds",
         "is_active",
-        "publish_as_mcp",
-        "marketplace_description",
         "category",
         "tags",
     )
@@ -425,7 +383,6 @@ async def remove_tool(
 ) -> JSONResponse:
     """Soft-delete a custom tool."""
     org_id = _require_org_id(payload)
-    await _require_publish_scope_for_tool(payload, tool_id, org_id, publishing=False)
     user_id: str = payload.get("sub", "")
     deleted = await delete_org_tool(tool_id, org_id, actor_id=user_id)
     if not deleted:

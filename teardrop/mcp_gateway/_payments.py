@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BUSL-1.1
 # Copyright (c) 2026 Teardrop AI. All rights reserved.
 """MCP payment wire helpers: x402 ``_meta`` and MPP credential encoding, payment-required
-responses, the anonymous free-tool allowlist, and community-tool payability rules.
+responses, and the anonymous free-tool allowlist.
 """
 
 from __future__ import annotations
@@ -30,27 +30,6 @@ _MCP_PAYMENT_HINT = (
 )
 # Price lookups fail open to 0, so a zero cost alone is not proof a tool is free.
 _ANON_FREE_TOOLS = frozenset({"calculate", "get_datetime", "count_text_stats", "discover_agents"})
-
-
-def _is_community_tool(name: str | None) -> bool:
-    return isinstance(name, str) and "/" in name and not name.startswith("platform/")
-
-
-def _x402_payable(name: str | None) -> bool:
-    # Community tools stay credit-only until anonymous payers get earnings attribution (caller_org_id).
-    return not _is_community_tool(name)
-
-
-def _bearer_required(req_id: int | str | None) -> JSONResponse:
-    return JSONResponse(
-        status_code=401,
-        content=_jsonrpc_error(
-            req_id,
-            -32001,
-            "Marketplace tools require 'Authorization: Bearer <token>' from POST /token and funded credit.",
-        ),
-        headers={"WWW-Authenticate": 'Bearer realm="teardrop-mcp"'},
-    )
 
 
 def _wants_mcp_payment_signal(request: Request) -> bool:

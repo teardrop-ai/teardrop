@@ -198,7 +198,6 @@ async def test_valid_credential_executes_records_and_attaches_receipt(test_setti
         patch("teardrop.rate_limit.check_auth_lockout", new=AsyncMock(return_value=(True, 300))) as lockout,
         patch("billing.settle_payment", new=AsyncMock()) as settle,
         patch("teardrop.usage.record_mcp_call_event", new=AsyncMock()) as record_event,
-        patch("marketplace.record_marketplace_tool_usage_many", new=AsyncMock()),
     ):
         resp = await _post_executing_call(_tool_call(_credential(test_settings)))
 
@@ -227,7 +226,6 @@ async def test_http_authorization_payment_credential_executes(test_settings):
         p_block,
         p_claim,
         patch("teardrop.usage.record_mcp_call_event", new=AsyncMock()),
-        patch("marketplace.record_marketplace_tool_usage_many", new=AsyncMock()),
     ):
         resp = await _post_executing_call(_tool_call(), headers={"Authorization": f"Payment {token}"})
     assert resp.status_code == 200, resp.text
@@ -277,7 +275,6 @@ async def test_mpp_success_never_reaches_x402_verification(test_settings):
             new=AsyncMock(return_value=BillingResult(error="Malformed payment header")),
         ) as verify_x402,
         patch("teardrop.usage.record_mcp_call_event", new=AsyncMock()),
-        patch("marketplace.record_marketplace_tool_usage_many", new=AsyncMock()),
     ):
         resp = await _post_executing_call(_tool_call(_credential(test_settings)))
     assert resp.status_code == 200, resp.text

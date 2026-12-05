@@ -108,7 +108,10 @@ _GOOGLE_THINKING_LEVELS = {
 }
 _GOOGLE_MIN_THINKING_BUDGET = {
     "gemini-2.5-pro": 128,
-    "gemini-2.5-flash": 0,
+    # gemini-2.5-flash is absent on purpose: Google serves it as
+    # gemini-3.5-flash-lite, which rejects thinking_budget=0 and already
+    # defaults to minimal thinking, so langchain-google-genai drops the 0
+    # budget (with a UserWarning). Sending it controls nothing.
     "gemini-2.5-flash-lite": 0,
 }
 _THINKING_LEVEL_ORDER = ("minimal", "low", "medium", "high")
