@@ -215,6 +215,17 @@ async def remove_mcp_server(
     return JSONResponse(content={"status": "deleted"})
 
 
+def _connection_failure_type(exc: BaseException) -> str:
+    """Leaf failure type name for the 502 connection-failure detail.
+
+    Transport failures surface from anyio as an ExceptionGroup; report the
+    first leaf (e.g. ``ConnectError``) instead of ``ExceptionGroup``.
+    """
+    if isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        return _connection_failure_type(exc.exceptions[0])
+    return type(exc).__name__
+
+
 @router.post("/mcp/servers/{server_id}/discover", tags=["MCP"], response_model=McpDiscoverResponse)
 async def discover_mcp_server_tools(
     server_id: str,
@@ -236,7 +247,7 @@ async def discover_mcp_server_tools(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to connect to MCP server: {type(exc).__name__}",
+            detail=f"Failed to connect to MCP server: {_connection_failure_type(exc)}",
         )
     return JSONResponse(content={"server_id": server_id, "schema_changed": schema_changed, "tools": tools})
 
@@ -305,7 +316,7 @@ async def test_mcp_tool(
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Failed to connect to MCP server: {type(exc).__name__}",
+            detail=f"Failed to connect to MCP server: {_connection_failure_type(exc)}",
         )
 
     discovered_by_name = {str(t.get("name")): t for t in discovered_tools}

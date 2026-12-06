@@ -18,8 +18,27 @@ from mcp_client.base import (
 )
 from teardrop.config import get_settings
 
-_sessions: dict[str, tuple[Any, AsyncExitStack, float]] = {}
-# Key: server_id → (ClientSession, exit_stack, expires_at_monotonic)
+
+class _PooledSession:
+    """A cached ClientSession plus the owner task that owns its cancel scopes."""
+
+    __slots__ = ("session", "stop", "owner", "expires_at")
+
+    def __init__(
+        self,
+        session: Any,
+        stop: asyncio.Event,
+        owner: asyncio.Task[Any],
+        expires_at: float,
+    ) -> None:
+        self.session = session
+        self.stop = stop  # set by the pool to tell the owner to close the session
+        self.owner = owner
+        self.expires_at = expires_at
+
+
+_sessions: dict[str, _PooledSession] = {}
+# Key: server_id → pooled entry; only the owner task touches the session's scopes.
 
 
 def _ssrf_safe_mcp_http_client(
@@ -47,6 +66,97 @@ def _ssrf_safe_mcp_http_client(
     return httpx2.AsyncClient(**kwargs)
 
 
+def _drop_self(server_id: str) -> None:
+    """Remove this server's pool entry if it still belongs to this owner task."""
+    entry = _sessions.get(server_id)
+    if entry is not None and entry.owner is asyncio.current_task():
+        _sessions.pop(server_id, None)
+
+
+async def _session_owner(
+    server: OrgMcpServer,
+    headers: dict[str, str],
+    stop: asyncio.Event,
+    ready: asyncio.Future,
+) -> None:
+    """Own one pooled MCP session for its whole lifetime.
+
+    The streamable-HTTP transport and ClientSession enter anyio task groups
+    whose cancel scopes are bound to the task that entered them. Running the
+    whole lifetime in this dedicated task keeps those scopes exit-able
+    (same task, LIFO): request tasks only await the returned session and
+    never inherit scopes, and the pool signals ``stop`` instead of closing
+    the stack from a foreign task. Never raises — failures travel through
+    ``ready``.
+    """
+    import httpx2
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+
+    connect_timeout = float(get_settings().mcp_client_connect_timeout_seconds)
+    exit_stack = AsyncExitStack()
+    try:
+        http_client = await exit_stack.enter_async_context(
+            _ssrf_safe_mcp_http_client(
+                headers=headers or None,
+                timeout=httpx2.Timeout(connect_timeout, read=300.0),
+            )
+        )
+        transport = await exit_stack.enter_async_context(
+            streamable_http_client(
+                url=server.url,
+                http_client=http_client,
+            )
+        )
+        read_stream, write_stream = transport
+        session = await exit_stack.enter_async_context(ClientSession(read_stream, write_stream))
+        # Wait for initialization. We use a generous timeout here to avoid flaky CI connections.
+        await asyncio.wait_for(session.initialize(), timeout=connect_timeout)
+    except BaseException as exc:
+        # Unwind with the propagating exception so anyio can absorb its own
+        # cancellation and surface the child task's real failure (a transport
+        # child dying — connection refused/reset — cancels this task inside
+        # session.initialize()). A bare aclose() would skip that absorption
+        # and let the raw cancellation escape to the ASGI layer as an
+        # unhandled ExceptionGroup.
+        try:
+            await exit_stack.__aexit__(type(exc), exc, exc.__traceback__)
+        except BaseException as close_exc:
+            exc = close_exc
+        if isinstance(exc, Exception):
+            await _record_event(
+                server.org_id,
+                server.id,
+                server.name,
+                "connection_failed",
+                detail=str(exc)[:200],
+            )
+        if not ready.done():
+            ready.set_exception(
+                exc if isinstance(exc, Exception) else RuntimeError("MCP session setup was aborted by cancellation")
+            )
+        return
+
+    if not ready.done():
+        ready.set_result(session)
+    try:
+        await stop.wait()
+    except BaseException as exc:
+        # A transport child died after setup, cancelling this task; unwind
+        # the same way so the cancellation is absorbed here, not by callers.
+        try:
+            await exit_stack.__aexit__(type(exc), exc, exc.__traceback__)
+        except Exception:
+            logger.debug("Error closing MCP session %s", server.id, exc_info=True)
+        _drop_self(server.id)
+        return
+    try:
+        await exit_stack.aclose()
+    except Exception:
+        logger.debug("Error closing MCP session %s", server.id, exc_info=True)
+    _drop_self(server.id)
+
+
 class _SessionPool:
     """Manages cached Streamable-HTTP MCP sessions per server."""
 
@@ -70,66 +180,55 @@ class _SessionPool:
 
     async def get_or_create(self, server: OrgMcpServer) -> Any:
         """Return a cached MCP ClientSession or create a new one."""
-        import httpx2
-        from mcp import ClientSession
-        from mcp.client.streamable_http import streamable_http_client
-
         settings = get_settings()
         now = time.monotonic()
 
         cached = _sessions.get(server.id)
         if cached is not None:
-            session, _, expires_at = cached
-            if now < expires_at:
-                return session
+            if now < cached.expires_at:
+                return cached.session
             await self.evict(server.id)
 
         headers = await self._build_auth_headers(server)
-        exit_stack = AsyncExitStack()
+        stop = asyncio.Event()
+        ready: asyncio.Future = asyncio.get_running_loop().create_future()
+        owner = asyncio.create_task(_session_owner(server, headers, stop, ready))
         try:
-            connect_timeout = float(settings.mcp_client_connect_timeout_seconds)
-            http_client = await exit_stack.enter_async_context(
-                _ssrf_safe_mcp_http_client(
-                    headers=headers or None,
-                    timeout=httpx2.Timeout(connect_timeout, read=300.0),
-                )
-            )
-            transport = await exit_stack.enter_async_context(
-                streamable_http_client(
-                    url=server.url,
-                    http_client=http_client,
-                )
-            )
-            read_stream, write_stream = transport
-            session = await exit_stack.enter_async_context(ClientSession(read_stream, write_stream))
-            # Wait for initialization. We use a generous timeout here to avoid flaky CI connections.
-            await asyncio.wait_for(
-                session.initialize(),
-                timeout=float(settings.mcp_client_connect_timeout_seconds),
-            )
-        except Exception as exc:
-            await exit_stack.aclose()
-            await _record_event(
-                server.org_id,
-                server.id,
-                server.name,
-                "connection_failed",
-                detail=str(exc)[:200],
-            )
+            session = await ready
+        except BaseException:
+            # Ensure the owner never ends with an unretrieved future
+            # exception, and tell it to close a session we can no longer use.
+            if ready.done() and not ready.cancelled():
+                ready.exception()
+            else:
+                ready.cancel()
+            stop.set()
             raise
 
+        # Another request may have pooled a session while this one connected.
+        winner = _sessions.get(server.id)
+        if winner is not None and time.monotonic() < winner.expires_at:
+            stop.set()
+            return winner.session
+        if winner is not None:
+            await self.evict(server.id)
+            again = _sessions.get(server.id)
+            if again is not None and time.monotonic() < again.expires_at:
+                stop.set()
+                return again.session
+
         ttl = settings.mcp_client_tool_cache_ttl_seconds
-        _sessions[server.id] = (session, exit_stack, time.monotonic() + ttl)
+        _sessions[server.id] = _PooledSession(session, stop, owner, time.monotonic() + ttl)
         await _record_event(server.org_id, server.id, server.name, "connected")
         return session
 
     async def evict(self, server_id: str) -> None:
-        """Close and remove a cached session."""
+        """Stop and remove a pooled session (its owner task closes its scopes)."""
         entry = _sessions.pop(server_id, None)
         if entry is not None:
-            _, exit_stack, _ = entry
+            entry.stop.set()
             try:
-                await exit_stack.aclose()
+                await entry.owner
             except Exception:
                 logger.debug("Error closing MCP session %s", server_id, exc_info=True)
 

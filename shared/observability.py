@@ -75,7 +75,17 @@ def _scrub_mapping(data: Any, sensitive_keys: frozenset[str]) -> None:
 
 
 def _before_send(event: dict, hint: dict) -> dict | None:  # noqa: ARG001 - hint required by API
-    """Strip Teardrop-specific sensitive fields before transmission."""
+    """Drop deliberate HTTP error responses, then strip sensitive fields.
+
+    HTTPException events (e.g. the 502 returned when an org's MCP server is
+    unreachable during ``POST /mcp/servers/{id}/discover``) are deliberate API
+    responses already delivered to the caller and logged with full exc_info as
+    breadcrumbs; they are not server faults and must not consume error quota.
+    Unhandled exceptions (mechanism handled=false) are still sent.
+    """
+    for exc in (event.get("exception", {}) or {}).get("values", []) or []:
+        if isinstance(exc, dict) and exc.get("type") == "HTTPException":
+            return None
     try:
         request = event.get("request")
         if isinstance(request, dict):
