@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -332,7 +333,7 @@ class TestRunQuery:
                     "delta_usd": 30_000,
                 }
             ],
-            updated_at="2026-11-29T00:00:00Z",
+            updated_at=(datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
         )
         _write_ledger(data, _WALLET_B, tokens={"eth:0xdai": _token("eth:0xdai", 1_000, symbol="DAI")})
 
@@ -341,7 +342,7 @@ class TestRunQuery:
         assert report["matched_wallets"] == [_WALLET_A]
         assert len(report["alerts"]) == 1
         assert report["positions"][0]["symbol"] == "USDC"
-        assert report["stale_wallets"] == []  # updated 2026-11-29 but age vs now… see next test
+        assert report["stale_wallets"] == []  # updated yesterday: age within stale_days (see next test)
 
     def test_stale_wallets_flagged_past_stale_days(self, tmp_path):
         data = tmp_path / "data"
