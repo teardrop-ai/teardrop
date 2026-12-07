@@ -502,6 +502,7 @@ async def get_yield_rates(
 TOOL = ToolDefinition(
     name="get_yield_rates",
     show_on_agent_card=False,
+    catalog_visible=False,
     version="1.3.0",
     description=(
         "Get DeFi yield pool rates from DeFiLlama across 1,000+ protocols and all chains: pools sorted by "

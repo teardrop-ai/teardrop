@@ -42,6 +42,12 @@ fee stays a small share of each call; free tools stay at $0.000.
 
 ## Agent Discovery
 
+Public discovery surfaces — `/llms.txt`, `/.well-known/x402`, the MCP server
+card, and live MCP `tools/list` — advertise only tools with
+`catalog_visible=True` on their `ToolDefinition`; commodity primitives set the
+flag to `False` and stay fully callable via `tools/call` and agent runs. The
+authenticated inventory at `GET /agent/tools` stays complete.
+
 Public A2A skills/tools and the MCP server card expose each built-in tool's
 description, tags, version, input schema, and output schema. Live MCP
 `tools/list` responses include `use_when`, `limitations`, and `alternatives`

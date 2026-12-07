@@ -297,6 +297,7 @@ async def get_token_approvals(
 TOOL = ToolDefinition(
     name="get_token_approvals",
     show_on_agent_card=False,
+    catalog_visible=False,
     version="1.1.0",
     description=(
         "Block-accurate audit of ERC-20 allowances for a wallet across curated DeFi spenders (Uniswap, "

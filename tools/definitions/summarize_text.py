@@ -66,5 +66,6 @@ TOOL = ToolDefinition(
     input_schema=SummarizeTextInput,
     output_schema=SummarizeTextOutput,
     show_on_agent_card=False,
+    catalog_visible=False,
     implementation=count_text_stats,
 )

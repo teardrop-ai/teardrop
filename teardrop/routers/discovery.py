@@ -65,7 +65,11 @@ def _build_llms_txt(base_url: str) -> str:
         "",
         "## Tools",
         f"Callable over MCP at {base_url}/tools/mcp; input schemas are in the MCP Server Card.",
-        *(to_llms_txt_line(c) for c in get_capability_manifest() if c.kind == "platform" and not c.deprecated),
+        *(
+            to_llms_txt_line(c)
+            for c in get_capability_manifest()
+            if c.kind == "platform" and not c.deprecated and c.catalog_visible
+        ),
     ]
     lines.append("")
     return "\n".join(lines)
@@ -74,7 +78,7 @@ def _build_llms_txt(base_url: str) -> str:
 def _build_agent_card_content(request: Request) -> dict[str, Any]:
     card_settings = get_settings()
     base_url = _public_base_url(request, card_settings)
-    card_tools = [c for c in get_capability_manifest() if c.kind == "platform" and c.show_on_agent_card]
+    card_tools = [c for c in get_capability_manifest() if c.kind == "platform" and c.show_on_agent_card and c.catalog_visible]
     security_requirements = [{"bearer_jwt": []}]
     capabilities: dict[str, Any] = {
         "streaming": True,
@@ -285,7 +289,11 @@ def _build_oauth_protected_resource_content(request: Request, resource_path: str
 
 def _x402_mcp_tool_listings() -> list[dict[str, Any]]:
     # Only positive prices are charged per tool; zero-priced calls are free or use the flat default.
-    return [to_x402_mcp_listing(c) for c in get_capability_manifest() if c.x402_payable and not c.deprecated and c.cost_usdc]
+    return [
+        to_x402_mcp_listing(c)
+        for c in get_capability_manifest()
+        if c.x402_payable and not c.deprecated and c.cost_usdc and c.catalog_visible
+    ]
 
 
 async def _build_x402_discovery_content(request: Request) -> dict[str, Any]:
@@ -527,7 +535,11 @@ async def mcp_server_card(request: Request) -> Response:
     """Static MCP server card for Smithery and other MCP registries."""
     record_discover_hit(SURFACE_MCP_SERVER_CARD, request.headers.get("user-agent"))
     # Platform tools only.
-    tools = [to_mcp_server_card_tool(c) for c in get_capability_manifest() if c.kind == "platform" and not c.deprecated]
+    tools = [
+        to_mcp_server_card_tool(c)
+        for c in get_capability_manifest()
+        if c.kind == "platform" and not c.deprecated and c.catalog_visible
+    ]
     description = _mcp_server_description()
 
     s = get_settings()

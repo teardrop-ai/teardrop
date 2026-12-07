@@ -247,5 +247,6 @@ TOOL = ToolDefinition(
     input_schema=ReadContractInput,
     output_schema=ReadContractOutput,
     show_on_agent_card=False,
+    catalog_visible=False,
     implementation=read_contract,
 )

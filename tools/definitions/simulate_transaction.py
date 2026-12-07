@@ -568,9 +568,13 @@ TOOL = ToolDefinition(
         "bundle simulation is unavailable, calls run independently and balance/approval changes are omitted."
     ),
     alternatives=["read_contract", "decode_transaction", "get_dex_quote", "get_token_approvals"],
+    examples=[
+        "Simulate this swap before I sign it and flag anything that would revert.",
+        "Preview approve-then-swap as one bundle and show the token flows.",
+        "What will this transaction cost and change if I submit it now?",
+    ],
     input_schema=SimulateTransactionInput,
     output_schema=SimulateTransactionOutput,
     annotations={"readOnlyHint": True},
-    show_on_agent_card=False,
     implementation=simulate_transaction,
 )

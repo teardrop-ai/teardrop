@@ -972,10 +972,22 @@ async def test_mcp_app_real_handshake():
             assert resp_list.status_code == 200
             list_data = resp_list.json()
             assert "tools" in list_data["result"]
-            assert len(list_data["result"]["tools"]) > 0
-            calculate_tool = next(tool for tool in list_data["result"]["tools"] if tool["name"] == "calculate")
-            assert "outputSchema" in calculate_tool
-            assert "description" in calculate_tool["inputSchema"]["properties"]["expression"]
+            listed_names = {tool["name"] for tool in list_data["result"]["tools"]}
+            # Only the catalog-visible set is advertised over MCP tools/list.
+            assert listed_names == {
+                "assess_counterparty_risk",
+                "assess_market_resolution",
+                "validate_opportunity",
+                "get_liquidation_risk",
+                "simulate_transaction",
+                "get_wallet_approvals",
+                "discover_agents",
+                "delegate_to_agent",
+            }
+            assert "get_token_price" not in listed_names
+            assess = next(tool for tool in list_data["result"]["tools"] if tool["name"] == "assess_counterparty_risk")
+            assert "outputSchema" in assess
+            assert "description" in assess["inputSchema"]["properties"]["wallet_address"]
 
 
 @pytest.mark.asyncio

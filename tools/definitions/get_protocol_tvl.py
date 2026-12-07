@@ -819,6 +819,7 @@ def _build_output_schema() -> dict[str, Any]:
 TOOL = ToolDefinition(
     name="get_protocol_tvl",
     show_on_agent_card=False,
+    catalog_visible=False,
     version="1.4.0",
     description=(
         "Get Total Value Locked for one or many DeFi protocols from DeFiLlama: current USD TVL, 7/30-day "

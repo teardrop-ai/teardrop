@@ -231,7 +231,6 @@ async def get_wallet_approvals(wallet_address: str, chain_id: str) -> dict[str, 
 
 TOOL = ToolDefinition(
     name="get_wallet_approvals",
-    show_on_agent_card=False,
     version="1.0.0",
     description=(
         "Inspect a wallet's current ERC-20 token authorization exposure on one DeBank-supported chain. "
@@ -248,6 +247,11 @@ TOOL = ToolDefinition(
         "or off-chain Permit2 sub-permits; each chain consumes a separate billable provider call."
     ),
     alternatives=["get_token_approvals"],
+    examples=[
+        "List every token approval this wallet has granted across chains.",
+        "Which unlimited token allowances should I revoke first?",
+        "Audit this wallet's approval exposure before I rotate its keys.",
+    ],
     tags=["web3", "wallet", "security", "approvals", "cross-chain", "debank"],
     input_schema=GetWalletApprovalsInput,
     output_schema=GetWalletApprovalsOutput,

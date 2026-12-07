@@ -314,6 +314,7 @@ async def get_token_price(tokens: list[str], vs_currency: str = "usd") -> dict[s
 TOOL = ToolDefinition(
     name="get_token_price",
     show_on_agent_card=False,
+    catalog_visible=False,
     version="1.2.0",
     description=(
         "Get current price, 24h change, market cap, FDV, and volume for one or more crypto tokens. Accepts "

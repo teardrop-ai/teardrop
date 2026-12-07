@@ -148,3 +148,21 @@ def test_deprecation_prefers_active_version_and_flags_fully_deprecated_tools(reg
     assert retired.cost_usdc is None
     assert to_a2a_skill(retired)["deprecated"] is True
     assert to_a2a_skill(retired)["superseded_by"] == "guided_tool"
+
+
+def test_manifest_carries_catalog_visible_from_registry(reg):
+    reg.register(
+        ToolDefinition(
+            name="hidden_tool",
+            version="1.0.0",
+            description="Hidden.",
+            input_schema=_In,
+            implementation=_noop,
+            catalog_visible=False,
+        )
+    )
+
+    by_name = {c.name: c for c in build_capability_manifest()}
+
+    assert by_name["guided_tool"].catalog_visible is True
+    assert by_name["hidden_tool"].catalog_visible is False

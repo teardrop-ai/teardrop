@@ -290,5 +290,6 @@ TOOL = ToolDefinition(
     input_schema=ConvertCurrencyInput,
     output_schema=ConvertCurrencyOutput,
     show_on_agent_card=False,
+    catalog_visible=False,
     implementation=convert_currency,
 )

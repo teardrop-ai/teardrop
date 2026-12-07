@@ -62,5 +62,6 @@ TOOL = ToolDefinition(
     input_schema=GetDatetimeInput,
     output_schema=GetDatetimeOutput,
     show_on_agent_card=False,
+    catalog_visible=False,
     implementation=get_datetime,
 )

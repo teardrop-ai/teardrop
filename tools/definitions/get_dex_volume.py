@@ -310,6 +310,7 @@ async def get_dex_volume(
 TOOL = ToolDefinition(
     name="get_dex_volume",
     show_on_agent_card=False,
+    catalog_visible=False,
     version="1.0.0",
     description=(
         "Compare decentralized exchange activity via DeFiLlama: 24h/7d/30-day volume, period-over-period "

@@ -42,16 +42,16 @@ async def test_refresh_mcp_tools_registers_registry_tools_with_price_meta(monkey
     await mod.refresh_mcp_tools(server)
 
     tools = await server.list_tools()
-    calculate = next(tool for tool in tools if tool.name == "calculate")
-    assert calculate.meta == _PRICE_ZERO
-    assert "Observed quality:" not in calculate.description
-    assert calculate.model_dump(by_alias=True, exclude_none=True)["_meta"] == calculate.meta
+    assess = next(tool for tool in tools if tool.name == "assess_counterparty_risk")
+    assert assess.meta == _PRICE_ZERO
+    assert "Observed quality:" not in assess.description
+    assert assess.model_dump(by_alias=True, exclude_none=True)["_meta"] == assess.meta
 
     # Re-refresh must not stack duplicate registrations or guidance sections.
     await mod.refresh_mcp_tools(server)
     tools = await server.list_tools()
-    calculate = next(tool for tool in tools if tool.name == "calculate")
-    assert calculate.description.count("Limitations:") <= 1
+    assess = next(tool for tool in tools if tool.name == "assess_counterparty_risk")
+    assert assess.description.count("Limitations:") <= 1
 
 
 async def test_refresh_pricing_failure_keeps_tools_and_does_not_log_secrets(monkeypatch, caplog):
@@ -75,19 +75,22 @@ async def test_refresh_snapshot_matches_tools_list_including_pricing_failure(mon
     await mod.refresh_mcp_tools(server)
 
     by_name = {capability.name: capability for capability in get_capability_manifest()}
+    # The manifest stays complete for hidden tools; tools/list exposes the visible subset.
     assert by_name["calculate"].cost_usdc == 0
-    assert await _names(server) == set(by_name)
-    calculate = next(tool for tool in await server.list_tools() if tool.name == "calculate")
-    assert calculate.meta == _PRICE_ZERO
+    visible = {name for name, capability in by_name.items() if capability.catalog_visible}
+    assert await _names(server) == visible
+    assess = next(tool for tool in await server.list_tools() if tool.name == "assess_market_resolution")
+    assert assess.meta == _PRICE_ZERO
 
     monkeypatch.setattr("billing.get_current_pricing", AsyncMock(side_effect=RuntimeError("db down")))
     await mod.refresh_mcp_tools(server)
 
     by_name = {capability.name: capability for capability in get_capability_manifest()}
-    assert await _names(server) == set(by_name)
+    visible = {name for name, capability in by_name.items() if capability.catalog_visible}
+    assert await _names(server) == visible
     assert by_name["calculate"].cost_usdc is None
-    calculate = next(tool for tool in await server.list_tools() if tool.name == "calculate")
-    assert calculate.meta is None
+    assess = next(tool for tool in await server.list_tools() if tool.name == "assess_market_resolution")
+    assert assess.meta is None
 
 
 async def test_manifest_price_matches_gateway_x402_charge(monkeypatch):
@@ -109,7 +112,50 @@ async def test_created_server_registers_registry_tools_only():
 
     mod = importlib.import_module("tools.mcp_server")
 
-    assert await _names(mod.create_mcp_server()) == {tool.name for tool in registry.list_latest()}
+    assert await _names(mod.create_mcp_server()) == {tool.name for tool in registry.list_latest() if tool.catalog_visible}
+
+
+async def test_catalog_hidden_tool_is_unlisted_but_still_callable(monkeypatch):
+    """catalog_visible=False only trims tools/list — tools/call keeps executing."""
+    from pydantic import BaseModel
+
+    from tools import registry as live_registry
+    from tools.registry import ToolDefinition, ToolRegistry
+
+    class _HiddenInput(BaseModel):
+        value: int
+
+    calls: list[int] = []
+
+    async def _hidden_fixture(value: int) -> dict:
+        calls.append(value)
+        return {"echo": value}
+
+    isolated = ToolRegistry()
+    for tool in live_registry.list_latest():
+        isolated.register(tool)
+    isolated.register(
+        ToolDefinition(
+            name="catalog_hidden_fixture",
+            version="0.0.1",
+            description="Fixture tool hidden from public catalogs.",
+            input_schema=_HiddenInput,
+            implementation=_hidden_fixture,
+            catalog_visible=False,
+        )
+    )
+
+    mod = importlib.import_module("tools.mcp_server")
+    monkeypatch.setattr(mod, "registry", isolated)
+    server = mod.create_mcp_server()
+
+    names = await _names(server)
+    assert "catalog_hidden_fixture" not in names
+    assert names == {tool.name for tool in isolated.list_latest() if tool.catalog_visible}
+
+    result = await server.call_tool("catalog_hidden_fixture", {"value": 7})
+    assert calls == [7]
+    assert result.is_error is False
 
 
 async def test_app_lifespan_cancels_mcp_tool_refresh(monkeypatch):

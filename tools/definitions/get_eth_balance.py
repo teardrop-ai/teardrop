@@ -71,5 +71,6 @@ TOOL = ToolDefinition(
     input_schema=GetEthBalanceInput,
     output_schema=GetEthBalanceOutput,
     show_on_agent_card=False,
+    catalog_visible=False,
     implementation=get_eth_balance,
 )

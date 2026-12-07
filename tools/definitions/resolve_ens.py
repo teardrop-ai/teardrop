@@ -130,5 +130,6 @@ TOOL = ToolDefinition(
     input_schema=ResolveEnsInput,
     output_schema=ResolveEnsOutput,
     show_on_agent_card=False,
+    catalog_visible=False,
     implementation=resolve_ens,
 )

@@ -467,6 +467,7 @@ async def http_fetch(url: str, max_chars: int = 8000) -> dict[str, Any]:
 TOOL = ToolDefinition(
     name="http_fetch",
     show_on_agent_card=False,
+    catalog_visible=False,
     version="1.0.0",
     description=(
         "Fetch a web page and return its main text content, cleaned of markup. Use to read articles, "

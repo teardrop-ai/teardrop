@@ -10,7 +10,7 @@ Teardrop issued RS256 JWTs are required for authorization on most endpoints. Pub
 |--------|------|------|-------------|
 | `GET` | `/` | — | Redirects to `/docs` |
 | `GET` | `/health` | — | Liveness probe |
-| `GET` | `/llms.txt` | — | Root LLM-friendly discovery index for public Teardrop surfaces; a `Tools` section lists callable platform tools (with per-call price when positive) from the shared capability manifest |
+| `GET` | `/llms.txt` | — | Root LLM-friendly discovery index for public Teardrop surfaces; a `Tools` section lists catalog-visible platform tools (with per-call price when positive) from the shared capability manifest |
 | `GET` | `/robots.txt` | — | Public crawler directives with `llms.txt` pointer |
 | `POST` | `/agent/run` | Bearer | Main streaming endpoint (SSE) |
 | `POST` | `/message:send` | Bearer or x402 | Inbound A2A endpoint; blocking by default, or `202` with `Prefer: respond-async` (when enabled) |
@@ -20,9 +20,9 @@ Teardrop issued RS256 JWTs are required for authorization on most endpoints. Pub
 | `POST` | `/agent/tool-exclusions` | Bearer | Persist a tool exclusion (merged with per-request `tool_policy.exclude_names` on every run) |
 | `DELETE` | `/agent/tool-exclusions/{tool_name}` | Bearer | Remove a persisted tool exclusion |
 | `GET` | `/.well-known/agent-card.json` | — | A2A agent card with MCP discovery |
-| `GET` | `/.well-known/x402` | — | Public x402 discovery metadata for registries and validators; advertises the `grant_type=x402` bootstrap entrypoint when enabled. When `MCP_X402_ENABLED`, the `/tools/mcp` resource lists `tools` (`name`, `description`, `scheme: exact`, `amount_usdc`) for each positively priced, x402-payable tool from the shared capability manifest — the same per-call amount the gateway challenges for |
+| `GET` | `/.well-known/x402` | — | Public x402 discovery metadata for registries and validators; advertises the `grant_type=x402` bootstrap entrypoint when enabled. When `MCP_X402_ENABLED`, the `/tools/mcp` resource lists `tools` (`name`, `description`, `scheme: exact`, `amount_usdc`) for each positively priced, x402-payable, catalog-visible tool from the shared capability manifest — the same per-call amount the gateway challenges for |
 | `GET` | `/.well-known/x402.json` | — | Legacy JSON alias for x402 discovery metadata |
-| `GET` | `/.well-known/mcp/server-card.json` | — | Static MCP tool catalogue for Smithery; lists platform tools from the shared capability manifest (`tools/capabilities.py`) with the same `_meta` (`teardrop/price`) as live `tools/list`; advertises `bearer` + `x402` auth schemes and an `x402` capability block (network, scheme, discovery URL, bootstrap endpoint) when `MCP_X402_ENABLED` |
+| `GET` | `/.well-known/mcp/server-card.json` | — | Static MCP tool catalogue for Smithery; lists catalog-visible platform tools from the shared capability manifest (`tools/capabilities.py`) with the same `_meta` (`teardrop/price`) as live `tools/list`; advertises `bearer` + `x402` auth schemes and an `x402` capability block (network, scheme, discovery URL, bootstrap endpoint) when `MCP_X402_ENABLED` |
 | `GET` | `/.well-known/agent.json` | — | Legacy alias for the agent card used by older crawlers |
 | `GET` | `/.well-known/jwks.json` | — | RS256 public key in JWKS format (for external JWT verification) |
 | `GET` | `/docs` | — | Swagger UI |
@@ -117,7 +117,7 @@ The zero-cost tools `calculate`, `get_datetime`, `count_text_stats`, and `discov
 
 `/tools/mcp` accepts x402 over both transports. HTTP clients send `Payment-Signature`/`X-Payment` and receive a bare `402` with the `PAYMENT-REQUIRED` header. MCP clients (requests with `MCP-Protocol-Version` or an `Accept` that includes `text/event-stream`) receive a `200` JSON-RPC result with `isError: true` and the `PaymentRequired` object in `structuredContent`, then pay by retrying with `params._meta["x402/payment"]`. Settled `_meta` payments return the receipt in `result._meta["x402/payment-response"]`. Every settled x402 call, on either transport, also returns the base64 `SettleResponse` receipt in the `PAYMENT-RESPONSE` header (with a legacy `X-PAYMENT-RESPONSE` alias). Callers without x402 can instead use a Bearer token from `POST /token` for prepaid credits.
 
-The public `/tools/mcp` `tools/list` exposes platform tools by bare name; anonymous and Bearer callers receive the same listing. Each entry carries `_meta["teardrop/price"] = {"cost_usdc": <atomic USDC>, "unit": "call"}`. Listings refresh every five minutes, and `tools/call` always bills the live price. Bearer callers settle each call against prepaid credit; anonymous callers are challenged with x402, or execute free when the tool's price is `0`.
+The public `/tools/mcp` `tools/list` exposes catalog-visible platform tools by bare name; anonymous and Bearer callers receive the same listing. Catalog-hidden commodity tools (`catalog_visible=False` on their `ToolDefinition`) are not advertised but stay fully callable via `tools/call`. Each listed entry carries `_meta["teardrop/price"] = {"cost_usdc": <atomic USDC>, "unit": "call"}`. Listings refresh every five minutes, and `tools/call` always bills the live price. Bearer callers settle each call against prepaid credit; anonymous callers are challenged with x402, or execute free when the tool's price is `0`.
 
 Credit callers may bound any call with `params._meta["teardrop/max_cost_usdc"]` (non-negative integer, atomic USDC); the charged amount never exceeds it. Org and principal pause and 24-hour caps still apply, and the per-org MCP rate limit applies. Rejected, failed, and unaffordable calls are not charged.
 

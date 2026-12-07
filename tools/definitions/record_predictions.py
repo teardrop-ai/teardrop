@@ -58,5 +58,6 @@ TOOL = ToolDefinition(
     output_schema=RecordPredictionsOutput,
     capture_args=True,
     show_on_agent_card=False,
+    catalog_visible=False,
     implementation=record_predictions,
 )

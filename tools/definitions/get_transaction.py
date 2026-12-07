@@ -231,5 +231,6 @@ TOOL = ToolDefinition(
     input_schema=GetTransactionInput,
     output_schema=GetTransactionOutput,
     show_on_agent_card=False,
+    catalog_visible=False,
     implementation=get_transaction,
 )

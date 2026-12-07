@@ -317,6 +317,7 @@ async def get_token_price_historical(
 TOOL = ToolDefinition(
     name="get_token_price_historical",
     show_on_agent_card=False,
+    catalog_visible=False,
     version="1.1.0",
     description=(
         "Get historical crypto prices over a 1–365 day window: period statistics (start, end, % change, "

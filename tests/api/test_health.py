@@ -96,9 +96,13 @@ async def test_agent_card_shape(api_client):
         "assess_counterparty_risk",
         "assess_market_resolution",
         "validate_opportunity",
+        "get_liquidation_risk",
+        "simulate_transaction",
+        "get_wallet_approvals",
         "delegate_to_agent",
         "discover_agents",
     }
+    assert "get_token_price" not in {tool["name"] for tool in body["tools"]}
     assert "authentication" in body
     assert "securitySchemes" in body
     assert body["supportedInterfaces"][0]["url"] == "http://test/agent/run"
@@ -112,6 +116,9 @@ async def test_agent_card_shape(api_client):
         "assess_counterparty_risk",
         "assess_market_resolution",
         "validate_opportunity",
+        "get_liquidation_risk",
+        "simulate_transaction",
+        "get_wallet_approvals",
         "delegate_to_agent",
         "discover_agents",
         "a2ui_rendering",
@@ -402,7 +409,14 @@ async def test_x402_discovery_lists_priced_payable_mcp_tools(api_client, test_se
         x402_payable=True,
         deprecated=True,
     )
-    manifest = build_capability_manifest(prices={"web_search": 15_000, "calculate": 0})
+    manifest = build_capability_manifest(
+        prices={
+            "assess_market_resolution": 15_000,
+            "delegate_to_agent": 5_000,
+            "get_token_price": 9_000,
+            "validate_opportunity": 0,
+        }
+    )
     set_capability_manifest((*manifest, retired))
 
     body = (await api_client.get("/.well-known/x402")).json()
@@ -411,10 +425,25 @@ async def test_x402_discovery_lists_priced_payable_mcp_tools(api_client, test_se
     if not mcp_x402_enabled:
         assert "tools" not in mcp
         return
-    web_search = next(c for c in manifest if c.name == "web_search")
-    assert mcp["tools"] == [
-        {"name": "web_search", "description": web_search.description, "scheme": "exact", "amount_usdc": 15_000}
-    ]
+    listed = {tool["name"]: tool for tool in mcp["tools"]}
+    # Priced, catalog-visible tools are advertised; priced but hidden and
+    # zero-priced visible tools are not.
+    assert set(listed) == {"assess_market_resolution", "delegate_to_agent"}
+    by_name = {c.name: c for c in manifest}
+    assert listed["assess_market_resolution"] == {
+        "name": "assess_market_resolution",
+        "description": by_name["assess_market_resolution"].description,
+        "scheme": "exact",
+        "amount_usdc": 15_000,
+    }
+    assert listed["delegate_to_agent"] == {
+        "name": "delegate_to_agent",
+        "description": by_name["delegate_to_agent"].description,
+        "scheme": "exact",
+        "amount_usdc": 5_000,
+    }
+    assert "get_token_price" not in listed
+    assert "validate_opportunity" not in listed
 
 
 @pytest.mark.anyio
@@ -613,9 +642,18 @@ async def test_mcp_server_card(api_client, test_settings):
 
     # Check that tools have outputSchema, annotations, title
     tools = body["tools"]
-    assert len(tools) > 0
     tool_names = {tool["name"] for tool in tools}
-    assert {"web_search", "get_wallet_portfolio"} <= tool_names
+    assert tool_names == {
+        "assess_counterparty_risk",
+        "assess_market_resolution",
+        "validate_opportunity",
+        "get_liquidation_risk",
+        "simulate_transaction",
+        "get_wallet_approvals",
+        "discover_agents",
+        "delegate_to_agent",
+    }
+    assert "get_token_price" not in tool_names
     t = tools[0]
     assert "title" in t
     assert "inputSchema" in t
@@ -628,16 +666,16 @@ async def test_mcp_server_card_projects_capability_snapshot(api_client):
     """The card mirrors live tools/list pricing but stays platform-only."""
     from tools.capabilities import build_capability_manifest, set_capability_manifest
 
-    set_capability_manifest(build_capability_manifest({"web_search": 15_000}))
+    set_capability_manifest(build_capability_manifest({"assess_market_resolution": 15_000}))
 
     body = (await api_client.get("/.well-known/mcp/server-card.json")).json()
 
     tools = {tool["name"]: tool for tool in body["tools"]}
-    assert tools["web_search"]["_meta"] == {
+    assert tools["assess_market_resolution"]["_meta"] == {
         "teardrop/price": {"cost_usdc": 15_000, "unit": "call"},
     }
-    assert "reputation" not in tools["web_search"]
-    assert "_meta" not in tools["get_wallet_portfolio"]
+    assert "reputation" not in tools["assess_market_resolution"]
+    assert "_meta" not in tools["validate_opportunity"]
 
 
 @pytest.mark.anyio
@@ -696,14 +734,17 @@ async def test_root_llms_txt_lists_callable_platform_tools_from_manifest(api_cli
         x402_payable=True,
         deprecated=True,
     )
-    manifest = build_capability_manifest(prices={"web_search": 15_000, "calculate": 0})
+    manifest = build_capability_manifest(
+        prices={"assess_market_resolution": 15_000, "get_token_price": 9_000, "validate_opportunity": 0}
+    )
     set_capability_manifest((*manifest, retired))
 
     text = (await api_client.get("/llms.txt")).text
 
     assert "## Tools" in text
-    assert "- web_search ($0.015000 per call): " in text
-    assert "- calculate: " in text
+    assert "- assess_market_resolution ($0.015000 per call): " in text
+    assert "- validate_opportunity: " in text
+    assert "get_token_price" not in text
     assert "acme/weather" not in text
     assert "retired_tool" not in text
 

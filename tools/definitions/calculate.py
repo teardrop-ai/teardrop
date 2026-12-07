@@ -136,5 +136,6 @@ TOOL = ToolDefinition(
     input_schema=CalculateInput,
     output_schema=CalculateOutput,
     show_on_agent_card=False,
+    catalog_visible=False,
     implementation=calculate,
 )

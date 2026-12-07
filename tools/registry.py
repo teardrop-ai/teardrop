@@ -93,6 +93,14 @@ class ToolDefinition(BaseModel):
             "MCP (server card and tools/list) and GET /agent/tools regardless."
         ),
     )
+    catalog_visible: bool = Field(
+        default=True,
+        description=(
+            "Whether this tool is advertised in public discovery surfaces "
+            "(llms.txt, agent card, x402 listings, MCP tools/list); hidden "
+            "tools remain callable via MCP tools/call and bindable in agent runs."
+        ),
+    )
     implementation: Callable[..., Any] = Field(..., description="Async callable that executes the tool")
 
     # Deprecation lifecycle

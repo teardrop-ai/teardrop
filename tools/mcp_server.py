@@ -160,10 +160,22 @@ async def refresh_mcp_tools(server: MCPServer) -> None:
     _register_tools_with_mcp(server, prices=prices, replace_existing=True)
 
 
+class _CatalogFilteredMCPServer(MCPServer):
+    """MCPServer that hides catalog-hidden tools from ``tools/list`` only.
+
+    Registration is unchanged, so ``tools/call`` (and the billing gate) still
+    resolve every registered tool.
+    """
+
+    async def list_tools(self) -> list[Any]:
+        hidden = {t.name for t in registry.list_latest() if not t.catalog_visible}
+        return [t for t in await super().list_tools() if t.name not in hidden]
+
+
 def create_mcp_server() -> MCPServer:
     """Create an isolated official MCP server with Teardrop tools."""
     settings = get_settings()
-    server = MCPServer(
+    server = _CatalogFilteredMCPServer(
         name="Teardrop",
         instructions=MCP_SERVER_DESCRIPTION,
         website_url=settings.app_base_url if settings.app_base_url else None,

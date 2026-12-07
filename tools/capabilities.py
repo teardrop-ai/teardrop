@@ -40,6 +40,7 @@ class Capability(BaseModel):
     cost_usdc: int | None = None  # atomic USDC per call; None when pricing is unavailable
     x402_payable: bool
     show_on_agent_card: bool = True
+    catalog_visible: bool = True
     deprecated: bool = False  # listed for lifecycle signalling only; not callable
     superseded_by: str | None = None
 
@@ -76,6 +77,7 @@ def build_capability_manifest(
                 cost_usdc=prices.get(tool.name) if prices is not None else None,
                 x402_payable=True,
                 show_on_agent_card=tool.show_on_agent_card,
+                catalog_visible=tool.catalog_visible,
                 deprecated=tool.deprecated,
                 superseded_by=tool.superseded_by,
             )

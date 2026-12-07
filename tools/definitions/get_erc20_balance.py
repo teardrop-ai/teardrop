@@ -122,5 +122,6 @@ TOOL = ToolDefinition(
     input_schema=GetErc20BalanceInput,
     output_schema=GetErc20BalanceOutput,
     show_on_agent_card=False,
+    catalog_visible=False,
     implementation=get_erc20_balance,
 )

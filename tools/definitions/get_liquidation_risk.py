@@ -368,7 +368,6 @@ async def get_liquidation_risk(
 
 TOOL = ToolDefinition(
     name="get_liquidation_risk",
-    show_on_agent_card=False,
     version="1.1.0",
     description=(
         "Assess DeFi liquidation risk for up to 50 wallets across Aave v3 and Compound v3 on Ethereum or "
@@ -388,6 +387,11 @@ TOOL = ToolDefinition(
         "no numeric health factor. Duplicate wallet addresses are silently removed."
     ),
     alternatives=["get_defi_positions", "assess_counterparty_risk", "get_wallet_positions"],
+    examples=[
+        "Check the liquidation risk for these five wallets across Aave and Compound.",
+        "Which of my lending positions are closest to liquidation right now?",
+        "Rate the health factors of my DeFi positions on Ethereum and Base.",
+    ],
     input_schema=GetLiquidationRiskInput,
     output_schema=GetLiquidationRiskOutput,
     implementation=get_liquidation_risk,
