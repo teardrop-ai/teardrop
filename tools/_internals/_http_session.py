@@ -26,6 +26,7 @@ _coingecko_session: aiohttp.ClientSession | None = None
 _defillama_session: aiohttp.ClientSession | None = None
 _debank_session: aiohttp.ClientSession | None = None
 _polymarket_session: aiohttp.ClientSession | None = None
+_goplus_session: aiohttp.ClientSession | None = None
 _session_lock: asyncio.Lock | None = None
 
 
@@ -113,9 +114,27 @@ async def get_polymarket_session() -> aiohttp.ClientSession:
         return _polymarket_session
 
 
+async def get_goplus_session() -> aiohttp.ClientSession:
+    """Return a shared aiohttp.ClientSession for GoPlus Labs token-security calls."""
+    global _goplus_session
+    if _goplus_session is not None and not _goplus_session.closed:
+        return _goplus_session
+
+    async with _get_session_lock():
+        if _goplus_session is not None and not _goplus_session.closed:
+            return _goplus_session
+        connector = aiohttp.TCPConnector(
+            limit=10,
+            ttl_dns_cache=300,
+        )
+        _goplus_session = aiohttp.ClientSession(connector=connector, connector_owner=True)
+        logger.debug("Initialised shared GoPlus aiohttp session")
+        return _goplus_session
+
+
 async def close_http_sessions() -> None:
     """Close all shared aiohttp sessions. Safe to call multiple times."""
-    global _coingecko_session, _defillama_session, _debank_session, _polymarket_session
+    global _coingecko_session, _defillama_session, _debank_session, _polymarket_session, _goplus_session
     if _coingecko_session is not None and not _coingecko_session.closed:
         try:
             await _coingecko_session.close()
@@ -136,7 +155,13 @@ async def close_http_sessions() -> None:
             await _polymarket_session.close()
         except Exception as exc:  # pragma: no cover — best-effort shutdown
             logger.warning("Error closing Polymarket session: %s", exc)
+    if _goplus_session is not None and not _goplus_session.closed:
+        try:
+            await _goplus_session.close()
+        except Exception as exc:  # pragma: no cover — best-effort shutdown
+            logger.warning("Error closing GoPlus session: %s", exc)
     _coingecko_session = None
     _defillama_session = None
     _debank_session = None
     _polymarket_session = None
+    _goplus_session = None

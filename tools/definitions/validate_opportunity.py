@@ -467,8 +467,11 @@ TOOL = ToolDefinition(
         "evidence needed to proceed, pause, or reject the opportunity."
     ),
     use_when=(
-        "Delegate this check before deploying capital into a DeFi yield pool or staking opportunity when "
-        "the caller needs an independent sustainability and liquidity decision."
+        "Call once per pool before deploying capital into a DeFi yield or staking opportunity: it returns "
+        "sustainable, caution, unsustainable, or insufficient_data with the liquidity, APY, and drain evidence "
+        "behind the call, so the caller can proceed, pause, or reject. Prefer it over get_yield_rates or "
+        "get_protocol_tvl when one bounded answer is needed; insufficient_data means core metrics were "
+        "unavailable, so retry later instead of depositing."
     ),
     limitations=(
         "Heuristic economic assessment based on DeFiLlama analytics and CoinGecko pricing. "

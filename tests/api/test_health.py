@@ -99,6 +99,7 @@ async def test_agent_card_shape(api_client):
         "get_liquidation_risk",
         "simulate_transaction",
         "get_wallet_approvals",
+        "token_safety_verdict",
         "delegate_to_agent",
         "discover_agents",
     }
@@ -119,6 +120,7 @@ async def test_agent_card_shape(api_client):
         "get_liquidation_risk",
         "simulate_transaction",
         "get_wallet_approvals",
+        "token_safety_verdict",
         "delegate_to_agent",
         "discover_agents",
         "a2ui_rendering",
@@ -650,6 +652,7 @@ async def test_mcp_server_card(api_client, test_settings):
         "get_liquidation_risk",
         "simulate_transaction",
         "get_wallet_approvals",
+        "token_safety_verdict",
         "discover_agents",
         "delegate_to_agent",
     }

@@ -981,6 +981,7 @@ async def test_mcp_app_real_handshake():
                 "get_liquidation_risk",
                 "simulate_transaction",
                 "get_wallet_approvals",
+                "token_safety_verdict",
                 "discover_agents",
                 "delegate_to_agent",
             }

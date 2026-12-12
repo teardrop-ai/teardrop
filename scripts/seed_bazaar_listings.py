@@ -6,9 +6,11 @@
 """Seed one settled x402 call per paid MCP tool so each gets its own x402 Bazaar listing.
 
 The Bazaar keys MCP listings on ``(resource, toolName)`` and catalogs a tool only after
-a payment for it settles through the CDP facilitator, so every paid tool needs one real,
-successful call. Free tools never return 402 and cannot be listed; community tools are
-credit-only on MCP.
+a payment for it settles through the CDP facilitator, so every advertised paid tool needs
+one real, successful call. Only tools the gateway actually advertises in MCP ``tools/list``
+(``catalog_visible``) are seeded; catalog-hidden commodity tools stay callable via
+``tools/call`` but have no listing to seed. Free tools never return 402 and cannot be
+listed; community tools are credit-only on MCP.
 
 Dry run (default) quotes each tool's 402 without paying. ``--execute`` pays and stops at
 the first failure, because unbilled failures count against the gateway's per-IP/per-payer
@@ -18,7 +20,7 @@ Usage (from the repo root):
   python -m scripts.seed_bazaar_listings --base-url https://api.teardrop.dev
   $env:TEARDROP_SEED_PRIVATE_KEY = "0x..."
   python -m scripts.seed_bazaar_listings --base-url https://api.teardrop.dev --execute
-  python -m scripts.seed_bazaar_listings --base-url https://api.teardrop.dev --execute --tools get_gas_price,get_block
+  python -m scripts.seed_bazaar_listings --base-url https://api.teardrop.dev --execute --tools simulate_transaction
   python -m scripts.seed_bazaar_listings --base-url https://api.teardrop.dev --a2a --execute
 
 MCP-type listings lose serviceName/tags/iconUrl at the CDP facilitator, so ``--a2a`` seeds the HTTP
@@ -54,64 +56,24 @@ _GAMMA_TOP_MARKET_URL = (
 
 _WALLET = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"  # vitalik.eth: long-lived, active, public
 _USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
-_WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
-_TX_HASH = "0xbb4b3fc2b746877dce70862850602f1d19bd890ab4db47e6b7ee1da1fe578a0d"  # first tx of block 20,000,000
 _UNISWAP_V3_ROUTER = "0xE592427A0AEce92De3Edee1F18E0157C05861564"
 # ERC-20 approve(_UNISWAP_V3_ROUTER, 1 USDC); simulated only, never signed or sent.
 _USDC_APPROVE_CALLDATA = f"0x095ea7b3{_UNISWAP_V3_ROUTER[2:].lower():0>64}{1_000_000:064x}"
-_ERC20_TOTAL_SUPPLY_ABI = json.dumps(
-    [
-        {
-            "inputs": [],
-            "name": "totalSupply",
-            "outputs": [{"name": "", "type": "uint256"}],
-            "stateMutability": "view",
-            "type": "function",
-        }
-    ]
-)
 
-# Cheap, valid arguments per paid tool. tests/unit/test_seed_bazaar_listings.py fails when a paid
-# tool is missing here, so new tools must add an entry (or an EXCLUDED_TOOLS reason).
+# Cheap, valid arguments for each seedable tool. tests/unit/test_seed_bazaar_listings.py fails when
+# a seedable tool is missing here, so new advertised paid tools must add an entry (or an
+# EXCLUDED_TOOLS reason).
 TOOL_ARGUMENTS: dict[str, dict[str, Any]] = {
     "assess_counterparty_risk": {"wallet_address": _WALLET, "chain_ids": ["eth"]},
-    "convert_currency": {"amount": 100, "from_currency": "USD", "to_currency": "EUR"},
-    "decode_transaction": {"tx_hash": _TX_HASH, "chain_id": 1},
-    "get_block": {"block_identifier": "latest", "chain_id": 1},
-    "get_chain_metrics": {"chains": ["Ethereum", "Base"], "days": 7, "limit": 2},
-    "get_defi_positions": {"wallet_address": _WALLET, "chain_id": 1},
-    "get_dex_quote": {"token_in": _WETH, "token_out": _USDC, "amount_in": "1000000000000000000", "chain_id": 1},
-    "get_dex_volume": {"protocols": ["uniswap-v3"], "lookback_days": 7, "limit": 1},
-    "get_erc20_balance": {"wallet_address": _WALLET, "token_address": _USDC, "chain_id": 1},
-    "get_eth_balance": {"address": _WALLET, "chain_id": 1},
-    "get_gas_price": {"chain_id": 1},
-    "get_lending_rates": {"protocol": "aave-v3", "chain_id": 1, "assets": ["USDC"]},
     "get_liquidation_risk": {"wallet_addresses": [_WALLET], "chain_id": 1},
-    "get_protocol_tvl": {"protocol": "aave-v3"},
-    "get_token_approvals": {"wallet_address": _WALLET, "chain_id": 1, "tokens": [_USDC]},
-    "get_token_price": {"tokens": ["ETH"]},
-    "get_token_price_historical": {"tokens": ["ETH"], "days": 7, "stats_only": True},
-    "get_transaction": {"tx_hash": _TX_HASH, "chain_id": 1},
     "get_wallet_approvals": {"wallet_address": _WALLET, "chain_id": "eth"},
-    "get_wallet_history": {"wallet_address": _WALLET, "chain_ids": ["eth"], "page_count": 1},
-    "get_wallet_portfolio": {"wallet_address": _WALLET, "chain_id": 1},
-    "get_wallet_positions": {"wallet_address": _WALLET, "include_token_balances": False},
-    "get_yield_rates": {"protocols": ["aave-v3"], "chain": "Ethereum"},
-    "http_fetch": {"url": "https://example.com", "max_chars": 500},
-    "read_contract": {
-        "contract_address": _USDC,
-        "abi_fragment": _ERC20_TOTAL_SUPPLY_ABI,
-        "function_name": "totalSupply",
-        "chain_id": 1,
-    },
-    "resolve_ens": {"name": "vitalik.eth"},
     "simulate_transaction": {
         "from_address": _WALLET,
         "calls": [{"to": _USDC, "data": _USDC_APPROVE_CALLDATA}],
         "chain_id": 1,
     },
     "validate_opportunity": {"pool_id": "747c1d2a-c668-4682-b9f9-296708a3dd90"},  # Lido stETH
-    "web_search": {"query": "x402 payments protocol", "num_results": 1},
+    "token_safety_verdict": {"token_address": _USDC, "chain_id": 1},
 }
 
 
@@ -157,14 +119,18 @@ class Quote:
 
 
 def seedable_tools() -> list[str]:
-    """Latest platform tools that answer anonymous MCP calls with an x402 challenge."""
+    """Latest platform tools advertised in the MCP ``tools/list`` that answer anonymous calls with an x402 challenge.
+
+    ``catalog_visible`` mirrors the gateway's own listing filter (tools/mcp_server.py), so catalog-hidden
+    commodity tools are never seeded — they are callable via ``tools/call`` but have no advertised listing.
+    """
     from teardrop.mcp_gateway._payments import _ANON_FREE_TOOLS
     from tools import registry
 
     return sorted(
         t.name
         for t in registry.list_latest()
-        if t.name not in _ANON_FREE_TOOLS and t.name not in EXCLUDED_TOOLS and "/" not in t.name
+        if t.catalog_visible and t.name not in _ANON_FREE_TOOLS and t.name not in EXCLUDED_TOOLS and "/" not in t.name
     )
 
 

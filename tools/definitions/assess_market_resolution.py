@@ -383,9 +383,11 @@ TOOL = ToolDefinition(
         "reading the full rules."
     ),
     use_when=(
-        "Call once per market before placing, quoting, or forecasting a Polymarket position when the caller needs "
-        "to know whether the rules and resolution state make the outcome well-defined. Repeat calls within two "
-        "minutes return cached data."
+        "Call once per market (slug, Gamma id, or polymarket.com URL) before placing, quoting, or forecasting a "
+        "Polymarket position: it returns tradeable, ambiguous, avoid, or insufficient_data with the resolution "
+        "basis, UMA dispute state, rule-wording risks, and executability, so the caller acts without a second "
+        "lookup. Repeat calls within two minutes return cached data. Prefer it over web_search/http_fetch when "
+        "a bounded decision beats raw pages."
     ),
     limitations=(
         "Heuristic analysis of Polymarket rule wording and Gamma API state; not a probability forecast, legal "

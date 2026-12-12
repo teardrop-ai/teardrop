@@ -35,10 +35,18 @@ fee stays a small share of each call; free tools stay at $0.000.
 | `get_gas_price` | $0.005 (5,000 atomic) |
 | `resolve_ens` | $0.005 (5,000 atomic) |
 | `discover_agents` | $0.000 (0 atomic) |
+| `delegate_to_agent` | $0.001 (1,000 atomic) |
 | `assess_counterparty_risk` | $0.035 (35,000 atomic) |
 | `validate_opportunity` | $0.015 (15,000 atomic) |
 | `assess_market_resolution` | $0.025 (25,000 atomic) |
 | `simulate_transaction` | $0.010 (10,000 atomic) |
+| `token_safety_verdict` | $0.020 (20,000 atomic) |
+
+`delegate_to_agent` is deliberately not seeded into marketplace platform
+pricing (its dedicated `a2a_delegation` billing path would double-bill the
+delegation; see the baseline seed comments), so the table lists the
+x402-advertised per-call amount — exempt from the $0.005 seeded-tool floor.
+The remote delegation cost itself is charged separately through that path.
 
 ## Agent Discovery
 
@@ -91,7 +99,7 @@ DeFiLlama analytics tools `get_yield_rates`, `get_protocol_tvl`, and `get_chain_
 
 ## Tool Definitions
 
-All system tool implementations are under [tools/definitions/](tools/definitions/). The following 34 caller-facing tools are currently registered in the catalog:
+All system tool implementations are under [tools/definitions/](tools/definitions/). The following 35 caller-facing tools are currently registered in the catalog:
 
 | Tool | Description |
 |------|-------------|
@@ -130,6 +138,7 @@ All system tool implementations are under [tools/definitions/](tools/definitions
 | `assess_counterparty_risk` | Composite counterparty risk assessment fanning out to token approvals, liquidation health, and activity history to return an agent-branchable risk verdict without raw transaction payloads. |
 | `validate_opportunity` | Composite DeFi yield pool sustainability verdict and risk factor analysis fanning out to pool metrics, historical charts, and token price stability. |
 | `assess_market_resolution` | Composite Polymarket resolution-risk verdict (`tradeable`, `ambiguous`, `avoid`, `insufficient_data`) from one Gamma API market read: resolution basis, UMA dispute state, rule-wording flags, and liquidity/spread executability. Accepts a market slug, numeric market id, or polymarket.com URL; results are cached for 120 seconds. |
+| `token_safety_verdict` | Composite ERC-20 token safety verdict (`buy`, `caution`, `avoid`, `insufficient_data`) from GoPlus token security (honeypot flags, buy/sell tax, owner/mint rights, top-10 holder concentration, source verification) plus a CoinGecko live-price liveness check on Ethereum, Base, Optimism, or Arbitrum. Missing evidence never yields a clean buy. |
 
 The internal `record_predictions` tool is registered for scheduled analysis but is
 not exposed as a caller-facing tool.

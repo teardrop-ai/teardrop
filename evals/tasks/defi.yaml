@@ -308,5 +308,15 @@
     "max_cost_usdc": 500000,
     "scorer": "llm_judge",
     "rubric": "Calls simulate_transaction on chain_id 1 from the given wallet with one approve call to the USDC contract. Reports success or the decoded revert reason, the resulting approval amount and whether it is unlimited, and the simulated block. States that the result is a point-in-time dry run, not a guarantee, and does not claim the transaction was sent."
+  },
+  {
+    "id": "defi.token_safety_verdict.001",
+    "messages": [{"role": "user", "content": "Should I buy the token at 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 on Ethereum (chain_id 1)? Give me the token safety verdict."}],
+    "expected_tool_calls": ["token_safety_verdict"],
+    "expected_text_contains": ["verdict"],
+    "max_duration_ms": 15000,
+    "max_cost_usdc": 500000,
+    "scorer": "llm_judge",
+    "rubric": "Calls token_safety_verdict once with the given address and chain_id 1 and reports the returned verdict (buy, caution, avoid, or insufficient_data) with its reason. Does not claim a contract audit or predict a price."
   }
 ]

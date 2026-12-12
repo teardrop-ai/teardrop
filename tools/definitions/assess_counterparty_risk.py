@@ -531,8 +531,12 @@ TOOL = ToolDefinition(
         "with the evidence needed for the calling agent to act."
     ),
     use_when=(
-        "Delegate this check before sending funds, granting approvals, or interacting with an unknown "
-        "EVM address when the caller needs a bounded risk decision."
+        "Call once per address before sending funds, granting a token approval, or dealing with an unknown "
+        "EVM wallet: it returns a bounded verdict (high_risk, caution, acceptable, insufficient_data) "
+        "with the approval, liquidation, and history evidence behind it, so the caller branches instead of "
+        "guessing. Prefer it over the raw lookups (get_wallet_approvals, get_liquidation_risk) when one "
+        "answer is needed; insufficient_data means fewer than two sources answered, so retry or escalate, "
+        "not proceed."
     ),
     limitations=(
         "Analytics and heuristic risk assessment; not a credit bureau, fraud guarantee, or legal endorsement. "
