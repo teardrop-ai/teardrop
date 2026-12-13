@@ -455,7 +455,7 @@ Teardrop automatically advertises its MCP tools via `/.well-known/mcp/server-car
 
 ## Publishing to the MCP Registry
 
-The official listing is `io.github.HASAVAGE/teardrop` at `https://api.teardrop.dev/tools/mcp` (Streamable HTTP, no package). Metadata lives in `server.json` at the repo root, and `name` must match the published namespace. To publish a new version: bump `version` and `remotes` in `server.json`, then from the repo root run `mcp-publisher validate`, `mcp-publisher login github`, and `mcp-publisher publish`.
+The official listing is `io.github.teardrop-ai/teardrop` at `https://api.teardrop.dev/tools/mcp` (Streamable HTTP, no package). Metadata lives in `server.json` at the repo root, and `name` must match the published namespace. To publish updated metadata: bump `version` and update `title`, `icons`, or `remotes` in `server.json`, then push a `v*` tag to run `.github/workflows/publish-mcp.yml` (GitHub OIDC, org namespace). Locally, `mcp-publisher login github` only grants a personal namespace; use OIDC or a PAT with org read permission for the org namespace.
 
 ## API Reference
 
