@@ -11,7 +11,7 @@ You are a domain expert for Teardrop's payments, pricing, and protocol surfaces.
 
 ## Critical: Verify Before Trusting Memory
 - Treat live source code as the source of truth.
-- Treat /memories/repo notes as secondary references.
+- Treat `AGENTS.md` and `docs/research/` notes as secondary references.
 - If a memory note says "missing", "pending", "TODO", or "warning", verify against live code before acting.
 - Prefer live implementation modules such as `teardrop/agent_runtime.py`, `teardrop/agent_post_run.py`, `billing/`, `teardrop/mcp_gateway/`, `teardrop/a2a_client.py`, and `migrations/versions/` over notes.
 

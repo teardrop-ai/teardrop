@@ -1,6 +1,6 @@
 # Repository Research Hub
 
-This directory is the Git-tracked, developer-only knowledge base for research that helps coding agents understand Teardrop. It is separate from the product's Neon `org_memories`, runtime `scheduling/`, and VS Code's `/memories/repo/` session memory.
+This directory is the Git-tracked, developer-only knowledge base for research that helps coding agents understand Teardrop. It is separate from the product's Neon `org_memories`, runtime `scheduling/`, and agent session memory.
 
 ## Topics
 
@@ -24,7 +24,7 @@ This directory is the Git-tracked, developer-only knowledge base for research th
 4. Treat the generated report as `draft`. GPT output is a research lead, not a security verdict.
 5. Verify the report's `evidence_commit`, `source_manifest_sha256`, and cited live files or symbols. For security, reproduce the behavior or add a focused test where practical.
 6. Update the report status and `knowledge-index.md` only after human review. Mark outdated entries `superseded`; do not silently rewrite history.
-7. Ask coding agents to read the index and the relevant report before planning changes.
+7. Ask coding agents to read the index and the relevant report before planning changes; `AGENTS.md` owns research routing and the `--expect-revision` / `--expect-manifest-sha256` / `--expect-evidence-dirty` contract.
 
 ## When Agents Create Reports
 
@@ -39,7 +39,7 @@ primary external sources, and has all of the following recorded before invocatio
 - expected reuse that justifies provider cost and human review.
 
 Broad or interesting questions without a concrete future consumer stay in the ordinary coding-agent workflow.
-Independent qualifying questions may be delegated to at most three coordinator-only research subagents. Dependent
+Independent qualifying questions may be delegated to at most three `teardrop-researcher` subagents in parallel. Dependent
 questions are run sequentially. A partial fan-out preserves successful drafts and reports failed questions without
 automatically retrying paid calls.
 

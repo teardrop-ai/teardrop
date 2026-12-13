@@ -26,13 +26,13 @@ Invoke this skill only when all conditions hold:
 
 1. `docs/research/knowledge-index.md` and any current verified report do not already answer the question.
 2. The question requires durable synthesis across multiple subsystems, revisions, or current external primary sources; targeted search, nearby tests, or one documentation lookup is insufficient.
-3. The coordinator can name a concrete future consumer and expected shelf life, such as an implementation cycle, security baseline, architecture decision, roadmap choice, provider/dependency choice, or repeated review.
+3. The requester can name a concrete future consumer and expected shelf life, such as an implementation cycle, security baseline, architecture decision, roadmap choice, provider/dependency choice, or repeated review.
 4. The report can change a future decision, implementation constraint, verification strategy, or risk posture.
 5. The expected reuse justifies provider cost and human review.
 
 Route narrow bug diagnosis, failing-test investigation, code explanation, and single-symbol verification through normal coding-agent search/read/test pathways. Record the future consumer, shelf life, and affected decision before starting a research run. A vague possibility of future usefulness is not sufficient.
 
-The gate and safety contract apply identically when this skill is invoked by a coordinator or by a human. A coordinator may delegate up to three independent qualifying questions to the coordinator-only `repo-researcher` agent. Each subagent owns its dry-run and returns a structured success, approval-needed, or failure result. Do not fan out dependent questions.
+The gate and safety contract apply identically whether this skill is invoked by an agent or by a human. Up to three independent qualifying questions may be delegated to `teardrop-researcher` in parallel. Each subagent owns its dry-run and returns a structured success, approval-needed, or failure result. Do not fan out dependent questions.
 
 ## Consumption calibration
 
@@ -121,7 +121,7 @@ If `evidence_dirty: true`, stop before the final command and present the user wi
 1. Commit the changes, rerun the dry-run, and produce a promotable clean-evidence draft.
 2. Explicitly approve an exploratory run with `--allow-dirty`; explain that the report will record `evidence_dirty: true` and is not eligible for promotion.
 
-Never choose the second option silently. A coordinator-only subagent must return `needs_approval` rather than ask an unavailable user. If the user chooses it, add `--allow-dirty` to both the final command's intended arguments and the recorded run summary, after rerunning the dry-run against the same working tree.
+Never choose the second option silently. A delegated subagent must return `needs_approval` rather than ask an unavailable user. If the user chooses it, add `--allow-dirty` to both the final command's intended arguments and the recorded run summary, after rerunning the dry-run against the same working tree.
 
 ## 5. Execute the final research run
 

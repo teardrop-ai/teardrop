@@ -17,7 +17,7 @@ SCOPE -> RESEARCH -> PLAN -> IMPLEMENT -> VERIFY
 
 Use existing repo skills instead of recreating them:
 - `deep-researcher` for targeted repo or docs research
-- coordinator-only `repo-researcher` for durable GPT-Researcher reports that pass the future-value gate
+- Dispatch `teardrop-researcher` for durable GPT-Researcher reports that pass the future-value gate; it autoloads the `repo-research` skill.
 - `speedy-coder` for implementation
 - `ruthless-critic-verifier` for strict review
 - `teardrop-domain-invariants` when billing, pricing, MCP, A2A, Stripe, or SSRF paths are involved
@@ -27,21 +27,21 @@ Use existing repo skills instead of recreating them:
 
 - Keep the loop short. Prefer one pass per phase.
 - Keep the user as the decision maker. Escalate when scope changes or when VERIFY blocks with non-local findings.
-- Load only the files, repo-memory notes, and symbols needed for the current phase.
-- Treat live repo code as primary truth. Treat `/memories/repo/` as secondary and verify before relying on it.
+- Load only the files, notes, and symbols needed for the current phase.
+- Treat live repo code as primary truth. Treat `AGENTS.md` and `docs/research/` as secondary and verify before relying on them.
 - Do not reload broad architecture notes once a local code path is identified.
 - Stop after one VERIFY -> PLAN retry unless the user asks for another iteration.
 
 ## Session Memory Schema
 
-Maintain these fields in `/memories/session/` and update only the fields needed for the current phase:
+Maintain these fields in the agent's session memory and update only the fields needed for the current phase:
 
 ```text
 task: original user request
 domain_flags: touched domains such as billing, agent, org_tools, mcp_client, teardrop_api, tests
 affected_files: up to 10 likely files
 research_summary: <= 500 tokens
-plan_ref: /memories/session/plan.md
+plan_ref: path to the plan in session memory
 verify_status: PENDING | PASS | BLOCK
 block_findings: empty or concrete blocking findings
 version_relevant: true | false | null
@@ -87,7 +87,7 @@ Actions:
 - Cross-check any repo-memory claims against live code before citing them.
 - Produce a concise summary with known facts, assumptions, risks, and unresolved points.
 - Before invoking GPT-Researcher, require a named future consumer, expected shelf life, and affected future decision. Use ordinary search/read/test pathways when the question is narrow or the result has no durable reuse.
-- For multiple qualifying questions, normalize and deduplicate them, then delegate at most three independent questions to `repo-researcher` in parallel. Keep dependent questions sequential.
+- For multiple qualifying questions, normalize and deduplicate them, then delegate at most three independent questions to `teardrop-researcher` in parallel. Keep dependent questions sequential.
 - Each delegated question performs its own dry-run and passes the revision, manifest hash, and evidence-dirty state to the final run. Relevant dirty evidence requires explicit approval and produces an unpromotable draft.
 
 Hard limits:
@@ -124,10 +124,10 @@ Plan requirements:
 Versioning checkpoint (lightweight):
 - Ask: "Does this cycle change the public API, agent behavior, tool-pricing contract, or billing semantics?"
 - If yes, set `version_relevant: true` and record the highest required `version_bump_kind` (major/minor/patch).
-- Do NOT edit `teardrop/_meta.py` or run `scripts.export_api_spec` inside the dev-cycle. Version bumps are applied once at the release boundary after chained cycles complete.
+- Do NOT edit `teardrop/_meta.py` or bump versions inside the dev-cycle. Do run `scripts.export_api_spec` in the same cycle when routes or event schemas change — CI fails on `spec/` drift. Version bumps are applied once at the release boundary after chained cycles complete.
 
 Output:
-- write the plan to `/memories/session/plan.md`
+- write the plan to session memory
 
 ## Phase 4: IMPLEMENT
 
