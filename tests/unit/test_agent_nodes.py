@@ -174,6 +174,32 @@ class TestGoogleSchemaValidation:
         except ValueError as exc:
             assert "Gemini" in str(exc)
 
+    def test_integer_enum_is_rejected(self):
+        class _ArgsSchema:
+            @staticmethod
+            def model_json_schema():
+                return {"type": "object", "properties": {"chain_id": {"type": "integer", "enum": [1, 8453]}}}
+
+        class _Tool:
+            name = "bad_enum_tool"
+            args_schema = _ArgsSchema
+
+        from agent.nodes import _validate_tools_for_google
+
+        with pytest.raises(ValueError, match="bad_enum_tool") as exc_info:
+            _validate_tools_for_google([_Tool()])
+        assert "chain_id" in str(exc_info.value)
+        assert "enum" in str(exc_info.value)
+
+    def test_string_enum_and_nested_defs_are_checked(self):
+        from agent.nodes import _validate_schema_for_google
+
+        assert _validate_schema_for_google({"type": "string", "enum": ["a", "b"]}) == []
+        errors = _validate_schema_for_google({"type": "object", "$defs": {"_Chain": {"type": "integer", "enum": [1, 8453]}}})
+        assert len(errors) == 1
+        assert "$defs._Chain" in errors[0]
+        assert "enum" in errors[0]
+
 
 class TestSynthesisFastPathPredicates:
     def test_planner_signaled_done_true_on_text_without_tools(self):

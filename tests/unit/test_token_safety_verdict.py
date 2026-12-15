@@ -116,6 +116,16 @@ class TestInputValidation:
         with pytest.raises(ValidationError):
             await token_safety_verdict(token_address=_TOKEN, chain_id=56)
 
+    def test_tool_schema_is_gemini_compatible(self):
+        from langchain_google_genai._function_utils import convert_to_genai_function_declarations
+
+        schema = TokenSafetyVerdictInput.model_json_schema()
+        declaration = convert_to_genai_function_declarations(
+            [{"name": TOOL.name, "description": TOOL.description, "parameters": schema}]
+        )[0]
+        chain_id = declaration.function_declarations[0].parameters.properties["chain_id"]
+        assert chain_id.enum is None
+
     @pytest.mark.parametrize("chain_id", [1, 8453, 10, 42161])
     @pytest.mark.anyio
     async def test_supported_chains_accepted(self, monkeypatch, chain_id):

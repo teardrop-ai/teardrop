@@ -29,6 +29,8 @@ _COINGECKO_PLATFORM_BY_CHAIN: dict[int, str] = {
     10: "optimistic-ethereum",
     42161: "arbitrum-one",
 }
+
+_SUPPORTED_CHAIN_IDS = tuple(sorted(_COINGECKO_PLATFORM_BY_CHAIN))
 _GOPLUS_PROVIDER = "GoPlus Token Security API"
 _COINGECKO_PROVIDER = "CoinGecko simple token price"
 _HTTP_TIMEOUT_SECONDS = 10
@@ -42,7 +44,7 @@ _TOP10_CONCENTRATION_MEDIUM_THRESHOLD = 0.30
 
 class TokenSafetyVerdictInput(BaseModel):
     token_address: str = Field(..., description="ERC-20 token contract address (0x-prefixed)")
-    chain_id: Literal[1, 8453, 10, 42161] = Field(
+    chain_id: int = Field(
         ...,
         description="EVM chain id: 1 Ethereum, 8453 Base, 10 Optimism, 42161 Arbitrum",
     )
@@ -54,6 +56,13 @@ class TokenSafetyVerdictInput(BaseModel):
             return Web3.to_checksum_address(value.strip())
         except (TypeError, ValueError) as exc:
             raise ValueError("token_address must be a valid 20-byte EVM address") from exc
+
+    @field_validator("chain_id")
+    @classmethod
+    def _validate_chain(cls, value: int) -> int:
+        if value not in _SUPPORTED_CHAIN_IDS:
+            raise ValueError(f"Unsupported chain_id={value}. Supported: {_SUPPORTED_CHAIN_IDS}")
+        return value
 
 
 class SourceSummaryEntry(BaseModel):
@@ -390,7 +399,7 @@ async def token_safety_verdict(token_address: str, chain_id: int) -> dict[str, A
 
 TOOL = ToolDefinition(
     name="token_safety_verdict",
-    version="1.0.0",
+    version="1.0.1",
     description=(
         "Return a decision-ready token safety verdict — buy, caution, avoid, or insufficient_data — for one ERC-20 "
         "address on Ethereum, Base, Optimism, or Arbitrum, priced at 20,000 atomic USDC ($0.02) per call. Evidence is "

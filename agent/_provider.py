@@ -39,10 +39,14 @@ def _provider_api_key(settings, provider: str) -> str:
 
 
 def _validate_schema_for_google(schema: Any, path: str = "$") -> list[str]:
-    """Collect Gemini-incompatible array schema paths."""
+    """Collect Gemini-incompatible schema paths."""
     errors: list[str] = []
     if not isinstance(schema, dict):
         return errors
+
+    enum_values = schema.get("enum")
+    if isinstance(enum_values, list) and any(not isinstance(value, str) for value in enum_values):
+        errors.append(f"{path}: 'enum' values must be strings for Gemini compatibility")
 
     if schema.get("type") == "array":
         items = schema.get("items")
@@ -62,6 +66,18 @@ def _validate_schema_for_google(schema: Any, path: str = "$") -> list[str]:
     items = schema.get("items")
     if isinstance(items, dict):
         errors.extend(_validate_schema_for_google(items, f"{path}.items"))
+
+    for key in ("$defs", "definitions"):
+        defs = schema.get(key)
+        if isinstance(defs, dict):
+            for name, sub_schema in defs.items():
+                errors.extend(_validate_schema_for_google(sub_schema, f"{path}.{key}.{name}"))
+
+    for key in ("anyOf", "oneOf", "allOf"):
+        variants = schema.get(key)
+        if isinstance(variants, list):
+            for index, variant in enumerate(variants):
+                errors.extend(_validate_schema_for_google(variant, f"{path}.{key}.{index}"))
 
     return errors
 
@@ -101,7 +117,8 @@ def _validate_tools_for_google(
         summary = "\n".join(violations)
         logger_.error("Gemini tool schema preflight failed:\n%s", summary)
         raise ValueError(
-            f"Google/Gemini tool schema validation failed. Array parameters must include a non-empty 'items' schema.\n{summary}"
+            "Google/Gemini tool schema validation failed. Array parameters must include a non-empty 'items' "
+            f"schema and 'enum' values must be strings.\n{summary}"
         )
 
 
