@@ -38,6 +38,8 @@ venv.bak/
 
 # Private token_history watchlist (lives in a Render Secret File)
 watchlist.txt
+addresses.json
+native-overrides.json
 
 # Private DeBank ledger (personal wallets + position snapshots)
 wallets.txt

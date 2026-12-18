@@ -32,6 +32,7 @@ NUMERIC_SIGNALS = (
     "float_drift",
     "ath_change_pct",
     "vs_btc_1yr",
+    "dex_share",
 )
 
 BUCKET_HEALTHY = "healthy"
@@ -51,6 +52,7 @@ class HistoryRow:
     market_cap: float | None = None
     volume_24h: float | None = None
     ath_change_pct: float | None = None
+    dex_volume_24h: float | None = None
 
     @property
     def day(self) -> dt.date:
@@ -98,6 +100,13 @@ def turnover_pct(volume_24h: float | None, fdv: float | None) -> float | None:
     if volume_24h is None or fdv is None or fdv <= 0:
         return None
     return 100.0 * volume_24h / fdv
+
+
+def dex_share(dex_volume_24h: float | None, volume_24h: float | None) -> float | None:
+    """Share of reported 24h volume that came from DEXs; None when undefined."""
+    if dex_volume_24h is None or volume_24h is None or dex_volume_24h <= 0 or volume_24h <= 0:
+        return None
+    return dex_volume_24h / volume_24h
 
 
 def float_ratio_pct(market_cap: float | None, fdv: float | None) -> float | None:
@@ -234,6 +243,7 @@ def compute_signals(panel: Panel, as_of: dt.date, params: Params | None = None) 
             "float_drift": _diff(float_now, float_ratio_pct(prior.market_cap, prior.fdv) if prior else None),
             "ath_change_pct": row.ath_change_pct,
             "vs_btc_1yr": _diff(row.change_1yr, bench_1yr),
+            "dex_share": dex_share(row.dex_volume_24h, row.volume_24h),
         }
         result[token_id] = TokenSignals(
             token_id=token_id,

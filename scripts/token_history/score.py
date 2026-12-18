@@ -27,8 +27,8 @@ import os
 import sqlite3
 import statistics
 import sys
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from scripts.token_history.signals import (
@@ -79,6 +79,19 @@ def _to_rows(records: Sequence[Sequence[object]]) -> list[HistoryRow]:
     return [HistoryRow(r[0], parse_timestamp(r[1]), *r[2:]) for r in records]  # type: ignore[arg-type]
 
 
+def _dex_totals(records: Sequence[Sequence[object]]) -> dict[tuple[str, dt.datetime], float]:
+    return {(r[0], parse_timestamp(r[1])): float(r[2]) for r in records if r[2] is not None}
+
+
+def _merge_dex(rows: list[HistoryRow], totals: Mapping[tuple[str, dt.datetime], float]) -> list[HistoryRow]:
+    if not totals:
+        return rows
+    return [
+        replace(row, dex_volume_24h=total) if (total := totals.get((row.token_id, row.timestamp))) is not None else row
+        for row in rows
+    ]
+
+
 def load_sqlite(path: str | Path) -> list[HistoryRow]:
     """Read token_history from a local SQLite copy (read-only; crypto rows only when asset_type exists)."""
     uri = Path(path).resolve().as_uri() + "?mode=ro"
@@ -87,9 +100,14 @@ def load_sqlite(path: str | Path) -> list[HistoryRow]:
         columns = {r[1] for r in conn.execute("PRAGMA table_info(token_history)")}
         where = " WHERE asset_type = 'crypto'" if "asset_type" in columns else ""
         records = conn.execute(f"SELECT {', '.join(_SELECT_COLUMNS)} FROM token_history{where}").fetchall()
+        dex_records = (
+            conn.execute('SELECT token_id, "timestamp", sum(dex_volume_24h) FROM token_dex_volume GROUP BY 1, 2').fetchall()
+            if conn.execute("PRAGMA table_info(token_dex_volume)").fetchall()
+            else []
+        )
     finally:
         conn.close()
-    return _to_rows(records)
+    return _merge_dex(_to_rows(records), _dex_totals(dex_records))
 
 
 def load_postgres(dsn: str, table: str = "token_history") -> list[HistoryRow]:
@@ -103,7 +121,13 @@ def load_postgres(dsn: str, table: str = "token_history") -> list[HistoryRow]:
         with conn.transaction(), conn.cursor() as cur:
             cur.execute(query)
             records = cur.fetchall()
-    return _to_rows(records)
+            cur.execute("SELECT to_regclass('token_dex_volume')")
+            dex_records = (
+                cur.execute('SELECT token_id, "timestamp", sum(dex_volume_24h) FROM token_dex_volume GROUP BY 1, 2').fetchall()
+                if cur.fetchone()[0] is not None
+                else []
+            )
+    return _merge_dex(_to_rows(records), _dex_totals(dex_records))
 
 
 # ---------------------------------------------------------------------------

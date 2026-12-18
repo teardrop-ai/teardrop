@@ -19,13 +19,17 @@ Environment variables:
     COINGECKO_BASE_URL       Default https://api.coingecko.com/api/v3
     TOKEN_HISTORY_PRUNE      "false" disables pruning (same as --no-prune); default true
     TOKEN_HISTORY_MAX_PRUNE  Max tokens one run may prune before aborting; default 5
+    WATCHLIST_ADDRESSES_PATH  Sidecar JSON mapping CoinGecko id -> {chain_id, address} (optional)
+    DEX_VOLUME_ENABLED        "false" disables DexScreener capture (same as --no-dex); default true
 
 Rows are written with ``ON CONFLICT (token_id, timestamp) DO NOTHING`` and tokens
 that already have a row for the current UTC day are skipped, so re-running a
 failed or partial job only fills the gaps. Tokens removed from the watchlist have
 their history deleted only when pruning is enabled, every watchlist id resolved on
 CoinGecko this run, and no more than ``TOKEN_HISTORY_MAX_PRUNE`` tokens would go.
-The job never runs DDL; the table schema is verified before any write.
+The job verifies the token_history schema before any write and never alters it.
+The one DDL exception is ``CREATE TABLE IF NOT EXISTS token_dex_volume`` for the
+optional DEX volume sidecar (skipped on ``--dry-run`` and when DEX capture is off).
 """
 
 from __future__ import annotations
@@ -37,7 +41,7 @@ import os
 import random
 import sys
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -48,6 +52,7 @@ from scripts.token_history.watchlist import Watchlist, WatchlistError, load_watc
 DEFAULT_BASE_URL = "https://api.coingecko.com/api/v3"
 DEFAULT_TABLE = "token_history"
 DEFAULT_MAX_PRUNE = 5
+DEX_TABLE = "token_dex_volume"
 
 COLUMNS = (
     "token_id",
@@ -205,6 +210,25 @@ class CoinGeckoClient:
             raise CoinGeckoError(f"/coins/markets returned {type(data).__name__}, expected list")
         return data
 
+    def fetch_coin_platforms(self, token_id: str) -> dict[str, str]:
+        """Contract addresses by CoinGecko platform key; native L1s return an empty map."""
+        data = self._get(
+            f"/coins/{token_id}",
+            {
+                "localization": "false",
+                "tickers": "false",
+                "market_data": "false",
+                "community_data": "false",
+                "developer_data": "false",
+            },
+        )
+        if not isinstance(data, dict):
+            raise CoinGeckoError(f"/coins/{token_id} returned {type(data).__name__}, expected object")
+        platforms = data.get("platforms") or {}
+        if not isinstance(platforms, dict):
+            raise CoinGeckoError(f"/coins/{token_id} returned invalid platforms: {type(platforms).__name__}")
+        return {str(k): str(v) for k, v in platforms.items() if v}
+
     def fetch_change_1yr(self, token_id: str) -> float | None:
         """1-year % change from daily prices; covers coins younger than a year too."""
         data = self._get(f"/coins/{token_id}/market_chart", {"vs_currency": "usd", "days": 365, "interval": "daily"})
@@ -284,6 +308,9 @@ class Store(Protocol):
     def insert(self, rows: Sequence[Row]) -> int: ...
     def count_rows(self, token_ids: Sequence[str]) -> int: ...
     def delete(self, token_ids: Sequence[str]) -> int: ...
+    def create_dex_table(self) -> None: ...
+    def insert_dex(self, rows: Sequence[Row]) -> int: ...
+    def dex_tokens_between(self, start: dt.datetime, end: dt.datetime) -> set[str]: ...
 
 
 class PostgresStore:
@@ -342,6 +369,39 @@ class PostgresStore:
         with self.conn.transaction(), self.conn.cursor() as cur:
             cur.execute(q, (list(token_ids),))
             return cur.rowcount
+
+    def create_dex_table(self) -> None:
+        """Sole DDL: the optional DEX-volume sidecar, never the 13-column token_history table."""
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE IF NOT EXISTS token_dex_volume ("
+                'token_id TEXT, "timestamp" TIMESTAMPTZ, chain_id TEXT, '
+                "dex_volume_24h DOUBLE PRECISION, dex_liquidity_usd DOUBLE PRECISION, pair_count INTEGER, "
+                'PRIMARY KEY (token_id, "timestamp", chain_id))'
+            )
+
+    def insert_dex(self, rows: Sequence[Row]) -> int:
+        if not rows:
+            return 0
+        q = (
+            'INSERT INTO token_dex_volume (token_id, "timestamp", chain_id, dex_volume_24h, dex_liquidity_usd, pair_count) '
+            "VALUES (%s, %s, %s, %s, %s, %s) "
+            'ON CONFLICT (token_id, "timestamp", chain_id) DO NOTHING'
+        )
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.executemany(q, rows)
+            return max(cur.rowcount, 0)
+
+    def dex_tokens_between(self, start: dt.datetime, end: dt.datetime) -> set[str]:
+        with self.conn.transaction(), self.conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('token_dex_volume')")
+            if cur.fetchone()[0] is None:
+                return set()
+            cur.execute(
+                'SELECT DISTINCT token_id FROM token_dex_volume WHERE "timestamp" >= %s AND "timestamp" < %s',
+                (start, end),
+            )
+            return {r[0] for r in cur.fetchall()}
 
 
 def schema_problems(actual: Iterable[str]) -> list[str]:
@@ -423,6 +483,47 @@ class RunResult:
     pruned_rows: int = 0
     prune: PrunePlan | None = None
     exit_code: int = 0
+    dex_inserted: int = 0
+
+
+def _capture_dex(
+    result: RunResult,
+    store: Store,
+    dex_client: Any,
+    address_map: Mapping[str, Any],
+    rows: Sequence[Row],
+    already: set[str],
+    dry_run: bool,
+) -> None:
+    """Fetch/store DEX volume for mapped tokens; API errors never fail the CoinGecko run."""
+    timestamps: dict[str, dt.datetime] = {}
+    from scripts.token_history.dexscreener import DexScreenerError, aggregate_pairs
+
+    by_chain: dict[str, list[str]] = collections.defaultdict(list)
+    for row in rows:
+        token_id = row[0]
+        timestamps[token_id] = row[COLUMNS.index("timestamp")]
+        entry = address_map.get(token_id)
+        if entry is None:
+            _log(f"[warn] no DEX address for {token_id}; skipping DEX capture")
+        elif token_id not in already:
+            already.add(token_id)
+            by_chain[entry.chain_id].append(token_id)
+
+    for chain_id, token_ids in by_chain.items():
+        addresses = [address_map[token_id].address for token_id in token_ids]
+        try:
+            pairs = dex_client.fetch_token_volumes(chain_id, addresses)
+        except DexScreenerError as exc:
+            _err(f"[warn] DEX capture failed for {chain_id}/{', '.join(token_ids)}: {exc}")
+            continue
+        volume, liquidity, count = aggregate_pairs(pairs)
+        dex_rows = [(token_id, timestamps[token_id], chain_id, volume, liquidity, count) for token_id in token_ids]
+        if dry_run:
+            result.dex_inserted += len(dex_rows)
+        else:
+            result.dex_inserted += store.insert_dex(dex_rows)
+        _log(f"  {', '.join(token_ids)}: DEX 24h volume={volume:,.0f} over {count} pair(s) on {chain_id}")
 
 
 def run(
@@ -434,6 +535,8 @@ def run(
     dry_run: bool = False,
     prune: bool = True,
     max_prune: int = DEFAULT_MAX_PRUNE,
+    dex_client: Any | None = None,
+    address_map: Mapping[str, Any] | None = None,
 ) -> RunResult:
     result = RunResult()
 
@@ -450,6 +553,8 @@ def run(
     done_today = store.tokens_between(day_start, day_start + dt.timedelta(days=1))
     pending = [t for t in watchlist.token_ids if t not in done_today]
     result.skipped_today = len(watchlist.token_ids) - len(pending)
+    dex_enabled = dex_client is not None
+    dex_done = store.dex_tokens_between(day_start, day_start + dt.timedelta(days=1)) if dex_enabled else set()
 
     _log(f"Watchlist: {len(watchlist.token_ids)} token(s) from {watchlist.source}")
     if watchlist.duplicates:
@@ -466,7 +571,8 @@ def run(
             result.inserted += len(rows)
         else:
             result.inserted += store.insert(rows)
-
+        if dex_enabled:
+            _capture_dex(result, store, dex_client, address_map or {}, rows, dex_done, dry_run)
     plan = plan_prune(
         store.existing_token_ids(),
         watchlist,
@@ -488,9 +594,10 @@ def run(
         (_err if plan.blocking else _log)(f"{'[error] ' if plan.blocking else ''}Prune skipped: {plan.reason}")
 
     verb = "would insert" if dry_run else "inserted"
-    _log(f"Done: {verb} {result.inserted} row(s), {len(result.unresolved)} unresolved, {result.pruned_rows} pruned.")
-    if result.unresolved:
-        _err(f"[error] unresolved id(s): {', '.join(result.unresolved)}")
+    _log(
+        f"Done: {verb} {result.inserted} row(s), {verb} {result.dex_inserted} dex row(s), "
+        f"{len(result.unresolved)} unresolved, {result.pruned_rows} pruned."
+    )
     if result.unresolved or plan.blocking:
         result.exit_code = 1
     return result
@@ -521,6 +628,13 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         default=int(os.getenv("TOKEN_HISTORY_MAX_PRUNE", "") or DEFAULT_MAX_PRUNE),
         help=f"abort pruning above this many tokens (default: $TOKEN_HISTORY_MAX_PRUNE or {DEFAULT_MAX_PRUNE})",
     )
+    parser.add_argument(
+        "--no-dex",
+        dest="dex",
+        action="store_false",
+        default=_env_bool("DEX_VOLUME_ENABLED", True),
+        help="skip DexScreener DEX volume capture (same as DEX_VOLUME_ENABLED=false)",
+    )
     return parser.parse_args(argv)
 
 
@@ -550,6 +664,18 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     import psycopg
 
+    address_map = None
+    dex_client = None
+    if args.dex:
+        from scripts.token_history.dexscreener import AddressMapError, DexScreenerClient, load_address_map
+
+        try:
+            address_map = load_address_map(os.getenv("WATCHLIST_ADDRESSES_PATH", "").strip() or None)
+        except AddressMapError as exc:
+            _err(f"[error] {exc}")
+            return 2
+        dex_client = DexScreenerClient()
+
     client = CoinGeckoClient(
         api_key=os.getenv("COINGECKO_API_KEY", ""),
         base_url=os.getenv("COINGECKO_BASE_URL", "") or DEFAULT_BASE_URL,
@@ -559,17 +685,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         conn.read_only = args.dry_run
         if args.dry_run:
             _log("[dry run] read-only session; nothing will be written.")
+        store = PostgresStore(conn, args.table)
         try:
+            if args.dex and not args.dry_run:
+                store.create_dex_table()
             result = run(
                 watchlist,
-                PostgresStore(conn, args.table),
+                store,
                 client,
                 dry_run=args.dry_run,
                 prune=args.prune,
                 max_prune=args.max_prune,
+                dex_client=dex_client,
+                address_map=address_map,
             )
         finally:
             client.http.close()
+            if dex_client is not None:
+                dex_client.http.close()
     return result.exit_code
 
 

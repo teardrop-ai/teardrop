@@ -136,6 +136,17 @@ def _write_sqlite(path, with_asset_type: bool = True) -> None:
     conn.close()
 
 
+def _add_dex_rows(path, rows):
+    conn = sqlite3.connect(path)
+    conn.execute(
+        'CREATE TABLE token_dex_volume (token_id TEXT, "timestamp" TEXT, chain_id TEXT, dex_volume_24h REAL, '
+        'dex_liquidity_usd REAL, pair_count INTEGER, PRIMARY KEY (token_id, "timestamp", chain_id))'
+    )
+    conn.executemany("INSERT INTO token_dex_volume VALUES (?, ?, ?, ?, ?, ?)", rows)
+    conn.commit()
+    conn.close()
+
+
 class TestLoaders:
     def test_parse_timestamp_normalises_to_aware_utc(self):
         assert score.parse_timestamp("2026-06-01T00:00:00Z") == _ts(D0)
@@ -154,6 +165,22 @@ class TestLoaders:
         _write_sqlite(db, with_asset_type=False)
         assert len(score.load_sqlite(db)) == 6 * 20
 
+    def test_load_sqlite_merges_dex_totals_by_day(self, tmp_path):
+        db = tmp_path / "dex.db"
+        _write_sqlite(db)
+        ts = _ts(D0).strftime("%Y-%m-%dT%H:%M:%SZ")
+        _add_dex_rows(
+            db,
+            [
+                ("bitcoin", ts, "ethereum", 20.0, 50_000.0, 2),
+                ("bitcoin", ts, "solana", 30.0, 60_000.0, 1),
+            ],
+        )
+        rows = score.load_sqlite(db)
+        btc = [r for r in rows if r.token_id == "bitcoin" and r.timestamp == _ts(D0)]
+        assert len(btc) == 1 and btc[0].dex_volume_24h == 50.0
+        assert all(r.dex_volume_24h is None for r in rows if r.token_id != "bitcoin")
+
 
 class TestMain:
     def test_end_to_end_report_and_csv(self, tmp_path, capsys):
@@ -167,6 +194,14 @@ class TestMain:
             rows = list(csv.DictReader(fh))
         assert len(rows) == 6 * 20
         assert {"fwd_7d", "vs_ew_7d", "vs_btc_7d"} <= set(rows[0])
+
+    def test_report_includes_dex_share(self, tmp_path, capsys):
+        db = tmp_path / "dex.db"
+        _write_sqlite(db)
+        ts = _ts(D0).strftime("%Y-%m-%dT%H:%M:%SZ")
+        _add_dex_rows(db, [("bitcoin", ts, "ethereum", 20.0, 50_000.0, 2)])
+        assert score.main(["--sqlite", str(db), "--horizons", "7", "--min-tokens", "5"]) == 0
+        assert "dex_share" in capsys.readouterr().out
 
     def test_requires_a_source(self, monkeypatch):
         monkeypatch.delenv("NEON_DATABASE_URL", raising=False)

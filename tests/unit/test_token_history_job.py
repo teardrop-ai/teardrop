@@ -10,6 +10,7 @@ import datetime as dt
 import httpx
 import pytest
 
+from scripts.token_history import dexscreener as dex
 from scripts.token_history import fetch_tokens as job
 from scripts.token_history.watchlist import SAMPLE_PATH, Watchlist, WatchlistError, load_watchlist, parse_watchlist
 
@@ -52,13 +53,29 @@ class FakeClient:
         return self.chart.get(token_id)
 
 
+class FakeDexClient:
+    def __init__(self, pairs=(), error=None):
+        self.pairs = list(pairs)
+        self.error = error
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def fetch_token_volumes(self, chain_id, addresses):
+        self.calls.append((chain_id, list(addresses)))
+        if self.error:
+            raise self.error
+        return self.pairs
+
+
 class FakeStore:
-    def __init__(self, existing=(), today=(), columns=job.COLUMNS):
+    def __init__(self, existing=(), today=(), columns=job.COLUMNS, dex_today=()):
         self._columns = list(columns)
         self.existing = set(existing)
         self.today = set(today)
         self.inserted: list[tuple] = []
         self.deleted: list[str] = []
+        self.dex_today = set(dex_today)
+        self.dex_inserted: list[tuple] = []
+        self.dex_table_created = False
 
     def columns(self):
         return self._columns
@@ -81,6 +98,18 @@ class FakeStore:
     def delete(self, token_ids):
         self.deleted.extend(token_ids)
         return 10 * len(token_ids)
+
+    def create_dex_table(self):
+        self.dex_table_created = True
+
+    def insert_dex(self, rows):
+        self.dex_inserted.extend(rows)
+        return len(rows)
+
+    def dex_tokens_between(self, start, end):
+        assert start == dt.datetime(2026, 10, 27, tzinfo=dt.timezone.utc)
+        assert end - start == dt.timedelta(days=1)
+        return set(self.dex_today)
 
 
 def _wl(*ids, is_sample=False):
@@ -305,6 +334,78 @@ class TestRun:
         assert result.exit_code == 1
 
 
+class TestRunDexCapture:
+    pairs = [{"volume": {"h24": 350.0}, "liquidity": {"usd": 50_000.0}}]
+    addresses = {"bitcoin": dex.DexAddress("ethereum", "0xabc")}
+
+    def test_mapped_token_writes_one_dex_row(self):
+        store, dex_client = FakeStore(), FakeDexClient(self.pairs)
+        result = job.run(
+            _wl("bitcoin"),
+            store,
+            FakeClient([_coin("bitcoin")]),
+            now=NOW,
+            dex_client=dex_client,
+            address_map=self.addresses,
+        )
+        assert result.exit_code == 0 and result.dex_inserted == 1
+        assert store.dex_inserted == [("bitcoin", NOW.replace(microsecond=0), "ethereum", 350.0, 50_000.0, 1)]
+        assert dex_client.calls == [("ethereum", ["0xabc"])]
+
+    def test_unmapped_token_warns_but_still_succeeds(self, capsys):
+        store = FakeStore()
+        result = job.run(
+            _wl("bitcoin"),
+            store,
+            FakeClient([_coin("bitcoin")]),
+            now=NOW,
+            dex_client=FakeDexClient(),
+            address_map={},
+        )
+        assert result.exit_code == 0 and store.dex_inserted == []
+        assert "no DEX address for bitcoin" in capsys.readouterr().out
+
+    def test_dex_error_keeps_coingecko_inserts_and_exit_code(self, capsys):
+        store = FakeStore()
+        dex_client = FakeDexClient(error=dex.DexScreenerError("HTTP 503"))
+        result = job.run(
+            _wl("bitcoin"),
+            store,
+            FakeClient([_coin("bitcoin")]),
+            now=NOW,
+            dex_client=dex_client,
+            address_map=self.addresses,
+        )
+        assert result.exit_code == 0 and len(store.inserted) == 1
+        assert store.dex_inserted == [] and "DEX capture failed" in capsys.readouterr().err
+
+    def test_already_captured_token_is_not_refetched(self):
+        store, dex_client = FakeStore(dex_today={"bitcoin"}), FakeDexClient(self.pairs)
+        job.run(
+            _wl("bitcoin"),
+            store,
+            FakeClient([_coin("bitcoin")]),
+            now=NOW,
+            dex_client=dex_client,
+            address_map=self.addresses,
+        )
+        assert dex_client.calls == [] and store.dex_inserted == []
+
+    def test_dry_run_counts_dex_rows_without_writing(self, capsys):
+        store = FakeStore()
+        result = job.run(
+            _wl("bitcoin"),
+            store,
+            FakeClient([_coin("bitcoin")]),
+            now=NOW,
+            dry_run=True,
+            dex_client=FakeDexClient(self.pairs),
+            address_map=self.addresses,
+        )
+        assert result.dex_inserted == 1 and store.dex_inserted == []
+        assert "would insert 1 dex row(s)" in capsys.readouterr().out
+
+
 # ---------------------------------------------------------------------------
 # main(): fail-closed configuration
 # ---------------------------------------------------------------------------
@@ -313,7 +414,14 @@ class TestRun:
 class TestMain:
     @pytest.fixture(autouse=True)
     def _clean_env(self, monkeypatch):
-        for name in ("WATCHLIST_PATH", "NEON_DATABASE_URL", "TOKEN_HISTORY_PRUNE", "TOKEN_HISTORY_MAX_PRUNE"):
+        for name in (
+            "WATCHLIST_PATH",
+            "NEON_DATABASE_URL",
+            "TOKEN_HISTORY_PRUNE",
+            "TOKEN_HISTORY_MAX_PRUNE",
+            "DEX_VOLUME_ENABLED",
+            "WATCHLIST_ADDRESSES_PATH",
+        ):
             monkeypatch.delenv(name, raising=False)
 
     def test_refuses_to_write_with_sample_watchlist(self):
@@ -342,3 +450,16 @@ class TestMain:
         monkeypatch.setenv("TOKEN_HISTORY_PRUNE", "true")
         assert job._parse_args([]).prune is True
         assert job._parse_args(["--no-prune"]).prune is False
+
+    def test_dex_flags(self, monkeypatch):
+        assert job._parse_args([]).dex is True
+        assert job._parse_args(["--no-dex"]).dex is False
+        monkeypatch.setenv("DEX_VOLUME_ENABLED", "false")
+        assert job._parse_args([]).dex is False
+
+    def test_malformed_address_map_exits_before_db(self, monkeypatch, tmp_path):
+        wl, addresses = tmp_path / "wl.txt", tmp_path / "addresses.json"
+        wl.write_text("bitcoin\n", encoding="utf-8")
+        addresses.write_text("{not json", encoding="utf-8")
+        monkeypatch.setenv("WATCHLIST_ADDRESSES_PATH", str(addresses))
+        assert job.main(["--watchlist", str(wl), "--dsn", "postgresql://unused"]) == 2

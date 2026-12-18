@@ -20,7 +20,10 @@ The watchlist lives in a Render Secret File, never in this public repo.
    | `PYTHON_VERSION` | `3.12.14` (matches the app image) |
    | `TOKEN_HISTORY_MAX_PRUNE` | optional, default `5` |
    | `TOKEN_HISTORY_PRUNE` | `false` recommended: keeps removed tokens' history so scoring isn't survivor-biased |
-3. **Environment → Secret Files → Add**: filename `watchlist.txt`, one CoinGecko id per line.
+   | `WATCHLIST_ADDRESSES_PATH` | `/etc/secrets/addresses.json` (optional DEX bridge, see below) |
+   | `DEX_VOLUME_ENABLED` | `false` disables DEX capture (default `true`; `--no-dex` also works) |
+3. **Environment → Secret Files → Add**: `watchlist.txt` (one CoinGecko id per line),
+   and optionally `addresses.json` for DEX volume capture.
 4. **Runs → Trigger Run** once and check the log.
 
 ## Editing the watchlist
@@ -45,6 +48,48 @@ python -m scripts.token_history.fetch_tokens --check-watchlist --watchlist watch
   on the next run, subject to the guards below. Use `TOKEN_HISTORY_PRUNE=false`
   (or `--no-prune`) to keep history for removed tokens.
 
+## DEX volume (optional)
+
+CoinGecko cannot split DEX from CEX volume, so DexScreener (no API key) supplies
+24h pair volume and liquidity. Provide a sidecar mapping only the tokens to track:
+
+```json
+{"bitcoin": {"chain_id": "bitcoin", "address": "bitcoin"}, "ethereum": {"chain_id": "ethereum", "address": "0x..."}}
+```
+
+Native L1s have no CoinGecko contract entry; the generator uses WETH/wSOL for
+ETH/SOL. Other native or unresolved ids get a flagged placeholder
+(`chain_id == address`) so validation passes, but they yield no DEX volume until
+you supply real addresses via `--native-overrides`.
+
+The job stores summed pair volume in `token_dex_volume` (`CREATE TABLE IF NOT
+EXISTS`, the only DDL it runs; skipped with `--dry-run`/`--no-dex`). Pairs below
+`$10,000` liquidity are ignored. An unmapped token produces a warning and is
+skipped; DexScreener errors are logged without failing the CoinGecko snapshot.
+A malformed sidecar exits 2 before any DB work. `score.py` joins this table by
+token/day and reports `dex_share` (DEX volume ÷ CoinGecko 24h volume); a missing
+table simply means no DEX data.
+
+### Generating the sidecar
+
+`build_address_map.py` reads the **active** watchlist (commented-out ids are
+ignored), calls CoinGecko `/coins/{id}`, and picks the first platform in
+`ethereum,solana,arbitrum,base,bsc,...` order. JSON goes to stdout; progress
+goes to stderr. Use a Pro key for large watchlists (168 ids ≈ 6 minutes at the
+28 req/min default).
+
+```bash
+python -m scripts.token_history.build_address_map --dry-run --strict >/dev/null
+python -m scripts.token_history.build_address_map --out addresses.json --force
+python -m scripts.token_history.build_address_map --validate addresses.json
+```
+
+`--validate` is the pre-redeploy gate: it exits 1 if any active watchlist id is
+missing from the sidecar and warns about unverified native placeholders.
+Upload the validated JSON as the `addresses.json`
+Secret File, set `WATCHLIST_ADDRESSES_PATH`, then redeploy. The file itself is
+not committed; nothing from `notes/` is committed.
+
 ## Safety behaviour
 
 | Situation | Result |
@@ -55,6 +100,9 @@ python -m scripts.token_history.fetch_tokens --check-watchlist --watchlist watch
 | An id gets no CoinGecko data (typo, delisted, API failure) | other rows written; **prune skipped**; exit 1 |
 | More than `TOKEN_HISTORY_MAX_PRUNE` tokens would be pruned | snapshot written; **prune skipped**; exit 1. Re-run once with `--max-prune N` if intended |
 | Token already has a row for today (UTC) | skipped; reruns only fill gaps |
+| Token has no DEX address in the sidecar | warning logged; DEX capture skipped for it; exit code unaffected |
+| DexScreener request fails | logged; CoinGecko row still written; exit code unaffected |
+| DEX address sidecar has bad JSON or missing keys | exit 2, nothing fetched or written |
 
 A failed run (non-zero exit) shows as failed in Render, so enable failure
 notifications on the cron job. Fix the cause, then use **Trigger Run** to retry
@@ -72,8 +120,8 @@ NEON_DATABASE_URL=... WATCHLIST_PATH=watchlist.txt python -m scripts.token_histo
 ## Signal scoring
 
 `signals.py` computes the health report's metrics (turnover, float ratio, accel,
-turnover trend, float drift, ATH drawdown, vs BTC, turnover buckets, removal
-candidates) for any past date using only rows up to that date. `score.py` pairs
+turnover trend, float drift, DEX share, ATH drawdown, vs BTC, turnover buckets,
+removal candidates) for any past date using only rows up to that date. `score.py` pairs
 those signals with each token's forward price return and reports, per horizon:
 
 - **Groups** (buckets, removal candidates): mean forward return, excess vs an

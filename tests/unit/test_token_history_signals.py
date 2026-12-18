@@ -42,6 +42,13 @@ class TestMetricHelpers:
         assert sig.acceleration(10.0, 20.0) == 5.0
         assert sig.acceleration(None, 20.0) is None
 
+    @pytest.mark.parametrize(
+        ("dex", "volume", "expected"),
+        [(50.0, 200.0, 0.25), (None, 200.0, None), (50.0, None, None), (50.0, 0.0, None), (0.0, 200.0, None)],
+    )
+    def test_dex_share(self, dex, volume, expected):
+        assert sig.dex_share(dex, volume) == expected
+
 
 class TestClassifyBucket:
     p = sig.Params()
@@ -157,6 +164,15 @@ class TestComputeSignals:
         assert {k: (v.values, v.bucket, v.removal_candidate) for k, v in before.items()} == {
             k: (v.values, v.bucket, v.removal_candidate) for k, v in after.items()
         }
+
+    def test_dex_share_signal(self):
+        rows = [
+            _row("bitcoin", _day(0), volume_24h=200.0, dex_volume_24h=50.0),
+            _row("alt", _day(0), volume_24h=0.0, dex_volume_24h=50.0),
+        ]
+        result = sig.compute_signals(sig.Panel(rows), _day(0))
+        assert result["bitcoin"].values["dex_share"] == 0.25
+        assert result["alt"].values["dex_share"] is None
 
     def test_params_version_tracks_thresholds(self):
         assert sig.Params().version == sig.Params().version
