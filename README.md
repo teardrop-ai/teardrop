@@ -18,6 +18,7 @@ Teardrop is a streaming API for applications and software agents to run tool-usi
 Agents can discover opt-in specialists with the zero-cost `discover_agents` tool, including active published tool names, and securely delegate tasks via `delegate_to_agent` (both invoked during `/agent/run`). Features include allowlist control, JWT forwarding, per-run quotas, destination cost caps, optional advertised atomic-USDC task prices, and optional credit billing with org-level and caller-principal pause/24-hour spend-limit enforcement. A price above the effective allowlist cap returns `error_type=advertised_price_exceeds_cap` before funding; lower prices are rechecked against live budgets. Definitive non-delivery of a newly linked credit-funded delegation creates a reversal-linked refund, restoring the refunded amount to both rolling spend-cap calculations; ambiguous `possibly_delivered` calls remain held for explicit resolution. Refund rows created before migration 103 may be unlinked and restore balance without rolling-cap headroom.
 
 For the full protocol specification, environment variables, allowlists, and billing event payloads, see [docs/a2a-delegation.md](docs/a2a-delegation.md).
+The machine-readable `/.well-known/registry-benefits.json` contract describes A2A endpoint registration, discovery and advisory reputation benefits, and guarantees that are intentionally not provided.
 
 ### Platform Tools
 
@@ -25,9 +26,7 @@ Teardrop exposes 31 caller-facing built-in, metered tools. Callers can invoke th
 - Via the **MCP gateway** at `GET /tools/mcp` (direct tool invocation, billed per call).
 - As **tools called during agent runs** (via `POST /agent/run` when the agent decides to use them; billed in the run's usage cost).
 
-For the complete list of tools, detailed descriptions, and their per-call prices, please refer to the [docs/tools-catalog.md](docs/tools-catalog.md).
-
-The `/tools/mcp` surface lists platform tools (bare names, payable with x402 or credit), each entry carrying structured `_meta["teardrop/price"]`; the older `/mcp/v1` surface was removed at its 2026-10-29 sunset. The listed price always equals the billed price, and `0` means free. See [docs/tools-catalog.md](docs/tools-catalog.md) for the metadata contract.
+The `/tools/mcp` surface lists platform tools (bare names, payable with x402 or credit), each entry carrying structured `_meta["teardrop/price"]`; the older `/mcp/v1` surface was removed at its 2026-10-29 sunset. The listed price always equals the billed price, and `0` means free. See [docs/tools-catalog.md](docs/tools-catalog.md) for the full tool list, per-call prices, and metadata contract.
 
 Agent-owned webhook tools can be registered through `POST /tools`.
 
@@ -342,10 +341,6 @@ Each model entry includes catalogue metadata (`provider`, `model`, `display_name
 
 Teardrop implements the [x402 payment protocol](https://x402.org). When `BILLING_ENABLED=true`, requests must include payment. Set `BILLING_ENABLED=false` (default) to run without billing during development.
 
-### How it works
-
-Teardrop implements the [x402 payment protocol](https://x402.org). When `BILLING_ENABLED=true`, requests must include payment. Set `BILLING_ENABLED=false` (default) to run without billing during development.
-
 An unpaid `POST /agent/run` returns a `402 Payment Required` with the x402 v2 `PaymentRequired` envelope (`PAYMENT-REQUIRED` header, plus legacy `X-PAYMENT-REQUIRED`). The client signs the payment and retries with a `Payment-Signature` header; Teardrop verifies it with the facilitator, streams the SSE response, and emits a `BILLING_SETTLEMENT` event with the on-chain `tx_hash` after the run.
 
 ### Payment methods by auth type
@@ -409,16 +404,6 @@ Invoke-RestMethod -Uri "http://localhost:8000/admin/credits/topup" `
 ```
 
 For the full set of billing environment variables (`BILLING_ENABLED`, `X402_*`, `BILLABLE_AUTH_METHODS`, etc.), see [docs/configuration.md](docs/configuration.md).
-
----
-
-## A2A Delegation & Cross-Agent Revenue Routing
-
-Teardrop agents can delegate tasks to remote A2A-compliant agents and charge those delegations back to the calling organization. This unlocks decentralized specialisation, built-in spend orchestration, and automatic revenue routing.
-
-The machine-readable `/.well-known/registry-benefits.json` contract explains how organizations register an A2A endpoint, what discovery and advisory reputation benefits they receive, and which guarantees are intentionally not provided.
-
-For a detailed protocol specification, system configurations, allowlists, and billing event payload structures, see the [docs/a2a-delegation.md](docs/a2a-delegation.md) guide.
 
 ---
 
@@ -535,8 +520,6 @@ migrations/
 shared/               # Internal shared utilities: db pool registry, audit inserts, webhook caller
 scripts/              # generate_keys.py, seed_users.py, audit_dependencies.py, export_api_spec.py, …
 ```
-
-For the complete architectural design, execution flow state diagrams, SSE stream event descriptions, and structured A2UI component schemas, consult the [docs/architecture.md](docs/architecture.md) reference.
 
 ---
 
