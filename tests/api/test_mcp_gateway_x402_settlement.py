@@ -457,7 +457,9 @@ async def test_bearer_get_is_not_a_payment_challenge(x402_gateway_env, monkeypat
 
     response = await _get_raw({"Accept": "application/json", "Authorization": "Bearer token"})
 
-    assert response.status_code == 406
+    # MCP SDK 2.0 rejects this GET with 406 (Accept), 2.4 with 405 (POST-only manager).
+    # Both prove the gateway did not turn a Bearer GET into an x402 challenge.
+    assert response.status_code in (405, 406)
     assert mocks.body is None
 
 
