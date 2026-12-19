@@ -1,11 +1,11 @@
 ---
 name: upgrade-model
-description: Scaffold an LLM upgrade workflow using llm-lifecycle-manager. Usage: /upgrade-model <provider> <model> [--role <role>]
+description: Scaffold an LLM upgrade workflow using llm-lifecycle-manager. Invoke with /skill:upgrade-model <provider> <model> [--role <role>]
 disable-model-invocation: true
 ---
-You are responding to an `/upgrade-model` command.
+You are responding to a `/skill:upgrade-model` skill invocation.
 The user expects a seamless, one-shot operation to scaffold a new model upgrade using the `llm-lifecycle-manager` skill.
-The user has provided variables inline (e.g. `@workspace /upgrade-model google gemini-3.5-flash --role planner`).
+The user has provided variables inline (e.g. `/skill:upgrade-model google gemini-3.5-flash --role planner`).
 
 Please extract the `provider`, `model`, and `--role` from the user's input alongside this command, and execute the scaffolding.
 

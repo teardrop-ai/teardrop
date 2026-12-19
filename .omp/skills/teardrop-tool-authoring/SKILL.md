@@ -56,4 +56,4 @@ renders them into live MCP `tools/list` descriptions (`to_mcp_tool_defs`), and, 
 3. Import and register the `TOOL` in `tools/definitions/__init__.py`.
 4. Run `pytest tests/unit/test_tool_definition_standard.py -n 0` — it must pass with no `_EXEMPT` entry. Never add to `_EXEMPT`.
 5. Bump `version` only for input/output schema or behavior changes. Guidance-text edits alone do not warrant a bump.
-6. For paid tools, configure pricing with `tool_pricing_overrides` / `platform_tool_prices` per `.github/skills/teardrop-domain-invariants/SKILL.md`; pricing is not part of the tool-definition contract.
+6. For paid tools, configure pricing with `tool_pricing_overrides` / `platform_tool_prices` per `.omp/skills/teardrop-domain-invariants/SKILL.md`; pricing is not part of the tool-definition contract.

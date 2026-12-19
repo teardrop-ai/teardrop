@@ -71,7 +71,7 @@ CI checks lint, formatting, migration prefixes, and exported-spec drift. Scope a
 - **Errors:** routers commonly raise `HTTPException`; `tools/executor.py::execute_tool` wraps raw implementation output in `ToolResult` (`error_class`, `retry_safe`, `billable`). Tool implementations do not need to return that envelope. `record_usage_event` catches/logs ordinary exceptions; this best-effort pattern is not a rule for financial mutations.
 - **Funnel counters:** a bounded surface vocabulary in `teardrop/funnel_counters.py`. Use `record_discovery_hit` or `record_discovery_hit_if_not_bot`. Add a new surface to `VALID_SURFACES` or to a validated prefix, and never let caller-supplied strings through unbounded.
 - **Migrations:** add a unique numeric-prefix `NNN_name.sql` under `migrations/versions/`; choose the prefix from the live directory, never from this guide. Each SQL migration and its tracking rows run in a transaction; the runner serializes application with a Postgres advisory lock.
-- **Built-in tools:** export a `TOOL` definition and add its import/entry in `tools/definitions/__init__.py::_ALL_TOOLS`; registration is explicit, not automatic file discovery. Use `.github/skills/teardrop-tool-authoring/SKILL.md` for the full tool contract and eval requirements.
+- **Built-in tools:** export a `TOOL` definition and add its import/entry in `tools/definitions/__init__.py::_ALL_TOOLS`; registration is explicit, not automatic file discovery. Use `.omp/skills/teardrop-tool-authoring/SKILL.md` for the full tool contract and eval requirements.
 - **SSE contracts:** when changing `_sse_event(...)` call sites, update `teardrop/agent_stream.py::EVENT_SCHEMAS` and regenerate `spec/events.schema.json`; CI cannot detect field drift in hand-maintained event models.
 
 ## Important Files
@@ -109,11 +109,11 @@ CI checks lint, formatting, migration prefixes, and exported-spec drift. Scope a
 
 ## Context Retrieval & Research Routing
 - Check `docs/research/knowledge-index.md` and the linked current report before planning security, roadmap, or competitive work. Treat `draft`, `inconclusive`, and `superseded` reports as non-authoritative.
-- For security claims, verify cited live code and symbols against `.github/skills/teardrop-domain-invariants/SKILL.md`; repository research is evidence to inspect, not a substitute for tests or review.
+- For security claims, verify cited live code and symbols against `.omp/skills/teardrop-domain-invariants/SKILL.md`; repository research is evidence to inspect, not a substitute for tests or review.
 - Prefer targeted file line ranges over reading entire large modules (e.g. `agent/nodes.py`, `teardrop/app.py`).
 - Scope searches to relevant paths (e.g. `agent/**`, `billing/**`) instead of the whole workspace.
 - Use normal search, reads, tests, and focused implementation work for narrow bug diagnosis, failing-test investigation, code explanations, and single-symbol verification.
-- Invoke `.github/skills/repo-research/SKILL.md` only when the question is unresolved in the verified research index, needs durable multi-system/revision/primary-source synthesis, and has a named future consumer, expected shelf life, and decision it can affect. Record those three values before invocation.
+- Invoke `.omp/skills/repo-research/SKILL.md` only when the question is unresolved in the verified research index, needs durable multi-system/revision/primary-source synthesis, and has a named future consumer, expected shelf life, and decision it can affect. Record those three values before invocation.
 - Do not create a report merely because a question is broad or interesting. The expected reuse must justify provider cost and human review; otherwise answer through ordinary coding-agent pathways.
 - When several qualifying questions are independent, delegate at most three to `teardrop-researcher` subagents in parallel. Deduplicate normalized questions and keep dependent questions sequential.
 - Run shared interpreter and presence-only credential checks once, but require each subagent to run its own dry-run. Pass `--expect-revision`, `--expect-manifest-sha256`, and `--expect-evidence-dirty` from that dry-run to the final command.

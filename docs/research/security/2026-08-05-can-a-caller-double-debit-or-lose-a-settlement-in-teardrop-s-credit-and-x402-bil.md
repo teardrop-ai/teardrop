@@ -140,7 +140,7 @@ query: "Can a caller double-debit or lose a settlement in Teardrop's credit and 
 - `migrations/versions/080_claude_sonnet_5_pricing.sql`
 - `migrations/versions/081_reputation_public_metrics.sql`
 - `migrations/versions/082_deepseek_v4_flash_0731_openrouter_us_pricing.sql`
-- `.github/skills/teardrop-domain-invariants/SKILL.md`
+- `.omp/skills/teardrop-domain-invariants/SKILL.md`
 
 ## Report
 
@@ -223,4 +223,4 @@ The credit debit path is well-guarded against concurrent double-spend: `debit_cr
 - `migrations/versions/004_credits.sql` — `org_credits` BIGINT atomic USDC schema and invariant.
 - `migrations/versions/013_settlement_retry.sql` — pending settlements retry queue and indexes.
 - `migrations/versions/014_org_spending_limits.sql` — spending limit and pause columns.
-- `.github/skills/teardrop-domain-invariants/SKILL.md` — non-negotiable invariants (atomic USDC, auth_method/billing_method routing, SSRF, Stripe idempotency, cache invalidation).
+- `.omp/skills/teardrop-domain-invariants/SKILL.md` — non-negotiable invariants (atomic USDC, auth_method/billing_method routing, SSRF, Stripe idempotency, cache invalidation).

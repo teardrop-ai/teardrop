@@ -103,7 +103,7 @@ TOPICS: dict[str, TopicConfig] = {
             "teardrop/a2a_client.py",
             "teardrop/mcp_gateway",
             "migrations/versions",
-            ".github/skills/teardrop-domain-invariants/SKILL.md",
+            ".omp/skills/teardrop-domain-invariants/SKILL.md",
         ),
         focus=(
             "Audit live code for billing and architecture exploits. Check atomic BIGINT USDC values, "
