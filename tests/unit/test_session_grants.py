@@ -261,14 +261,32 @@ class TestConsumption:
         assert "org_id = $2" in sql and params == ["grant-1", "org-1"]
 
 
-def test_init_fails_closed_without_relayer_key(monkeypatch):
-    settings = SimpleNamespace(
+def _signing_settings(**overrides) -> SimpleNamespace:
+    defaults = dict(
         agent_signing_enabled=True,
+        agent_signing_relayer_mode="auto",
         agent_signing_relayer_private_key="",
+        agent_signing_relayer_cdp_account="",
+        cdp_configured=False,
         session_grant_max_authorizations=20,
         session_grant_max_validity_hours=24,
         session_grant_daily_cap_usdc=5_000_000,
     )
-    monkeypatch.setattr(sg, "get_settings", lambda: settings)
-    with pytest.raises(RuntimeError, match="AGENT_SIGNING_RELAYER_PRIVATE_KEY"):
+    defaults.update(overrides)
+    return SimpleNamespace(**defaults)
+
+
+def test_init_fails_closed_without_relayer_signer(monkeypatch):
+    monkeypatch.setattr(sg, "get_settings", lambda: _signing_settings())
+    with pytest.raises(RuntimeError, match="requires a CDP relayer account or a local relayer private key"):
         asyncio.run(sg.init_session_grants_db(_FakePool(_FakeConn())))
+
+
+def test_init_accepts_configured_cdp_relayer(monkeypatch):
+    monkeypatch.setattr(sg, "_pool", None)
+    settings = _signing_settings(
+        agent_signing_relayer_mode="cdp", cdp_configured=True, agent_signing_relayer_cdp_account="td-relayer"
+    )
+    monkeypatch.setattr(sg, "get_settings", lambda: settings)
+    asyncio.run(sg.init_session_grants_db(_FakePool(_FakeConn())))
+    assert sg._pool is not None

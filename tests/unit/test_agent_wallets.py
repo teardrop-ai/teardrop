@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -318,3 +319,27 @@ class TestAgentWalletModel:
         assert w.is_active is True
         assert w.wallet_type == "eoa"
         assert w.created_at == _NOW
+
+
+class TestRpcUrlForChain:
+    @pytest.fixture
+    def settings(self, monkeypatch):
+        value = SimpleNamespace(
+            ethereum_rpc_url="https://eth.invalid",
+            base_rpc_url="https://base.invalid",
+            base_sepolia_rpc_url="https://sepolia.invalid",
+        )
+        monkeypatch.setattr(aw_module, "get_settings", lambda: value)
+        return value
+
+    def test_chain_1_uses_ethereum_rpc(self, settings):
+        assert aw_module._rpc_url_for_chain(1) == "https://eth.invalid"
+
+    def test_chain_1_fails_closed_without_ethereum_rpc(self, settings, monkeypatch):
+        settings.ethereum_rpc_url = ""
+        with pytest.raises(ValueError, match="ETHEREUM_RPC_URL"):
+            aw_module._rpc_url_for_chain(1)
+
+    def test_base_chains_unchanged(self, settings):
+        assert aw_module._rpc_url_for_chain(8453) == "https://base.invalid"
+        assert aw_module._rpc_url_for_chain(84532) == "https://sepolia.invalid"

@@ -133,8 +133,18 @@ async def init_session_grants_db(pool: PgPool) -> None:
     """Store the Postgres pool reference; fail closed on a broken signing config."""
     global _pool
     settings = get_settings()
-    if settings.agent_signing_enabled and not settings.agent_signing_relayer_private_key.strip():
-        raise RuntimeError("AGENT_SIGNING_ENABLED=true requires AGENT_SIGNING_RELAYER_PRIVATE_KEY")
+    if settings.agent_signing_enabled:
+        mode = settings.agent_signing_relayer_mode
+        if mode not in {"auto", "cdp", "local"}:
+            raise RuntimeError(f"Unsupported AGENT_SIGNING_RELAYER_MODE: {mode}")
+        cdp_ready = bool(settings.cdp_configured and settings.agent_signing_relayer_cdp_account.strip())
+        local_ready = bool(settings.agent_signing_relayer_private_key.strip())
+        if mode == "cdp" and not cdp_ready:
+            raise RuntimeError("cdp mode requires CDP credentials and AGENT_SIGNING_RELAYER_CDP_ACCOUNT")
+        if mode == "local" and not local_ready:
+            raise RuntimeError("local mode requires AGENT_SIGNING_RELAYER_PRIVATE_KEY")
+        if mode == "auto" and not (cdp_ready or local_ready):
+            raise RuntimeError("Agent signing requires a CDP relayer account or a local relayer private key")
     _pool = pool
     logger.info("Session grants DB ready (signing_enabled=%s)", settings.agent_signing_enabled)
 

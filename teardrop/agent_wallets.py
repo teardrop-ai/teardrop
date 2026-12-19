@@ -336,6 +336,10 @@ _TX_POLL_INTERVAL = 2.0  # seconds between eth_getTransactionReceipt polls
 
 def _rpc_url_for_chain(chain_id: int) -> str:
     settings = get_settings()
+    if chain_id == 1:
+        if not settings.ethereum_rpc_url:
+            raise ValueError("No RPC URL available for chain_id=1. Set ETHEREUM_RPC_URL.")
+        return settings.ethereum_rpc_url
     if chain_id == 84532 and settings.base_sepolia_rpc_url:
         return settings.base_sepolia_rpc_url
     rpc_url = settings.base_rpc_url or _FALLBACK_RPC.get(chain_id, "")

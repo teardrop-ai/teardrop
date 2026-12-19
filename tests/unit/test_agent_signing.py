@@ -59,7 +59,12 @@ def _auth() -> SessionAuthorization:
 def settings(monkeypatch):
     value = SimpleNamespace(
         agent_signing_enabled=True,
+        agent_signing_relayer_mode="local",
         agent_signing_relayer_private_key=_KEY,
+        agent_signing_relayer_cdp_account="",
+        agent_signing_relayer_key_version="v1",
+        agent_signing_relayer_retired_accounts="",
+        cdp_configured=False,
         session_grant_daily_cap_usdc=5_000_000,
         base_rpc_url="https://rpc.invalid",
         base_sepolia_rpc_url="https://sepolia.invalid",
@@ -83,6 +88,8 @@ def _mock_pipeline(monkeypatch, *, delta: str = "100000", status: str = "active"
     }
     for name, mock in mocks.items():
         monkeypatch.setattr(signing.session_grants, name, mock)
+    mocks["_authorization_nonce_used"] = AsyncMock(return_value=False)
+    monkeypatch.setattr(signing, "_authorization_nonce_used", mocks["_authorization_nonce_used"])
     monkeypatch.setattr(signing, "simulate_transaction", AsyncMock(side_effect=fake_simulate))
     monkeypatch.setattr(signing, "_broadcast_transaction", AsyncMock(return_value="0xtx"))
     monkeypatch.setattr(signing, "verify_usdc_transfer", AsyncMock(return_value=True))
@@ -97,6 +104,8 @@ class TestExecuteAuthorizedPayment:
         mocks["consume_authorization"].assert_awaited_once_with("grant-1", _RECIPIENT, 100_000, global_daily_cap_usdc=5_000_000)
         mocks["set_authorization_tx_hash"].assert_awaited_once_with("auth-1", "0xtx")
         assert signing._broadcast_transaction.await_count == 1
+        assert signing._broadcast_transaction.await_args.kwargs["signer"].mode == "local"
+        assert all(call.kwargs["detail"].get("signer_version") == "v1" for call in mocks["record_grant_event"].await_args_list)
         assert any(call.kwargs.get("event_type") == "payment_broadcast" for call in mocks["record_grant_event"].await_args_list)
 
     async def test_simulation_mismatch_never_broadcasts(self, settings, monkeypatch):
@@ -105,6 +114,34 @@ class TestExecuteAuthorizedPayment:
             await signing.execute_authorized_payment("grant-1", _RECIPIENT, 100_000, org_id="org-1")
         mocks["mark_authorization_failed"].assert_awaited_once_with("auth-1")
         signing._broadcast_transaction.assert_not_awaited()
+
+    async def test_broadcast_failure_releases_unused_authorization(self, settings, monkeypatch):
+        mocks = _mock_pipeline(monkeypatch)
+        signing._broadcast_transaction.side_effect = RuntimeError("RPC timeout")
+        with pytest.raises(RuntimeError, match="RPC timeout"):
+            await signing.execute_authorized_payment("grant-1", _RECIPIENT, 100_000, org_id="org-1")
+        mocks["mark_authorization_failed"].assert_awaited_once_with("auth-1")
+        mocks["set_authorization_tx_hash"].assert_not_awaited()
+        assert any(call.kwargs.get("event_type") == "broadcast_failed" for call in mocks["record_grant_event"].await_args_list)
+
+    async def test_ambiguous_broadcast_keeps_reservation_when_nonce_used(self, settings, monkeypatch):
+        mocks = _mock_pipeline(monkeypatch)
+        mocks["_authorization_nonce_used"].return_value = True
+        signing._broadcast_transaction.side_effect = RuntimeError("RPC timeout")
+        with pytest.raises(RuntimeError, match="RPC timeout"):
+            await signing.execute_authorized_payment("grant-1", _RECIPIENT, 100_000, org_id="org-1")
+        mocks["mark_authorization_failed"].assert_not_awaited()
+        assert any(
+            call.kwargs.get("event_type") == "broadcast_unconfirmed" for call in mocks["record_grant_event"].await_args_list
+        )
+
+    async def test_nonce_check_failure_keeps_reservation(self, settings, monkeypatch):
+        mocks = _mock_pipeline(monkeypatch)
+        mocks["_authorization_nonce_used"].side_effect = RuntimeError("eth_call failed")
+        signing._broadcast_transaction.side_effect = RuntimeError("RPC timeout")
+        with pytest.raises(RuntimeError, match="RPC timeout"):
+            await signing.execute_authorized_payment("grant-1", _RECIPIENT, 100_000, org_id="org-1")
+        mocks["mark_authorization_failed"].assert_not_awaited()
 
     async def test_reverted_simulation_never_broadcasts(self, settings, monkeypatch):
         mocks = _mock_pipeline(monkeypatch)
@@ -131,6 +168,13 @@ class TestExecuteAuthorizedPayment:
         with pytest.raises(AgentSigningDisabled):
             await signing.execute_authorized_payment("grant-1", _RECIPIENT, 100_000, org_id="org-1")
         mocks["get_grant"].assert_not_awaited()
+
+    async def test_bad_signer_config_never_consumes_authorization(self, settings, monkeypatch):
+        mocks = _mock_pipeline(monkeypatch)
+        monkeypatch.setattr(signing, "resolve_relayer_signer", AsyncMock(side_effect=RuntimeError("retired relayer")))
+        with pytest.raises(RuntimeError, match="retired relayer"):
+            await signing.execute_authorized_payment("grant-1", _RECIPIENT, 100_000, org_id="org-1")
+        mocks["consume_authorization"].assert_not_awaited()
 
     async def test_recipient_outside_allowlist_rejected(self, settings, monkeypatch):
         mocks = _mock_pipeline(monkeypatch)
@@ -193,3 +237,141 @@ class TestToolOrgContext:
             reset_caller_org_id(token)
         assert captured == ["mcp-org"]
         assert result["tx_hash"] == "0xtx"
+
+
+class TestAuthorizationNonceLookup:
+    async def test_reads_nonces_selector_and_decodes_bool(self, monkeypatch):
+        class _Client:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return None
+
+        rpc = AsyncMock(return_value="0x" + "00" * 31 + "01")
+        monkeypatch.setattr(signing.httpx, "AsyncClient", lambda **_kwargs: _Client())
+        monkeypatch.setattr(signing, "_rpc", rpc)
+
+        used = await signing._authorization_nonce_used(
+            rpc_url="https://rpc.invalid", usdc_address=_USDC, owner=_OWNER, nonce="0x" + "ab" * 32
+        )
+        assert used is True
+        method, params = rpc.await_args.args[2:4]
+        assert method == "eth_call"
+        assert params[0]["to"] == _USDC
+        assert params[0]["data"].startswith("0xd7233651")
+
+
+class _CdpStub:
+    def __init__(self):
+        self.evm = SimpleNamespace(
+            get_account=AsyncMock(return_value=SimpleNamespace(address=_RELAYER)),
+            send_transaction=AsyncMock(return_value="0x" + "ab" * 32),
+        )
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_args):
+        return None
+
+
+class _HttpClientStub:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_args):
+        return None
+
+
+class TestRelayerSignerResolution:
+    async def test_cdp_mode_uses_tee_account_and_no_private_key(self, settings, monkeypatch):
+        import cdp
+
+        settings.agent_signing_relayer_mode = "cdp"
+        settings.agent_signing_relayer_cdp_account = "td-relayer-v2"
+        settings.cdp_configured = True
+        monkeypatch.setattr(cdp, "CdpClient", _CdpStub)
+
+        signer = await signing.resolve_relayer_signer()
+        assert signer.mode == "cdp"
+        assert signer.address == _RELAYER
+        assert signer.version == "v1"
+        assert signer.private_key == ""
+
+    async def test_retired_account_fails_closed(self, settings, monkeypatch):
+        import cdp
+
+        settings.agent_signing_relayer_mode = "cdp"
+        settings.agent_signing_relayer_cdp_account = "td-relayer-old"
+        settings.agent_signing_relayer_retired_accounts = "td-relayer-old"
+        settings.cdp_configured = True
+        monkeypatch.setattr(cdp, "CdpClient", _CdpStub)
+
+        with pytest.raises(RuntimeError, match="retired"):
+            await signing.resolve_relayer_signer()
+
+    async def test_local_mode_derives_address_from_key(self, settings):
+        signer = await signing.resolve_relayer_signer()
+        assert signer.mode == "local"
+        assert signer.address == _RELAYER
+        assert signer.private_key == _KEY
+
+    async def test_auto_prefers_cdp_when_configured(self, settings, monkeypatch):
+        import cdp
+
+        settings.agent_signing_relayer_mode = "auto"
+        settings.agent_signing_relayer_cdp_account = "td-relayer-v2"
+        settings.cdp_configured = True
+        monkeypatch.setattr(cdp, "CdpClient", _CdpStub)
+
+        signer = await signing.resolve_relayer_signer()
+        assert signer.mode == "cdp"
+
+
+class TestCdpBroadcast:
+    async def test_sends_eip1559_tx_with_idempotency_key(self, monkeypatch):
+        import cdp
+
+        stub = _CdpStub()
+        monkeypatch.setattr(cdp, "CdpClient", lambda: stub)
+        monkeypatch.setattr(signing.httpx, "AsyncClient", lambda **_kwargs: _HttpClientStub())
+        rpc = AsyncMock(side_effect=["0x1", "0x5208", "0x3b9aca00"])
+        monkeypatch.setattr(signing, "_rpc", rpc)
+
+        signer = signing.RelayerSigner(mode="cdp", address=_RELAYER, version="v2")
+        tx_hash = await signing._broadcast_cdp_transaction(
+            signer=signer,
+            rpc_url="https://rpc.invalid",
+            to=_USDC,
+            data="0xcf092995",
+            chain_id=84532,
+            idempotency_key="0x" + "ab" * 32,
+        )
+        assert tx_hash == "0x" + "ab" * 32
+        args = stub.evm.send_transaction.await_args.args
+        assert args[0] == _RELAYER
+        assert type(args[1]).__name__ == "DynamicFeeTransaction"
+        assert args[2] == "base-sepolia"
+        assert stub.evm.send_transaction.await_args.kwargs["idempotency_key"] == "0x" + "ab" * 32
+
+    async def test_ethereum_l1_uses_ethereum_network(self, monkeypatch):
+        import cdp
+
+        stub = _CdpStub()
+        monkeypatch.setattr(cdp, "CdpClient", lambda: stub)
+        monkeypatch.setattr(signing.httpx, "AsyncClient", lambda **_kwargs: _HttpClientStub())
+        monkeypatch.setattr(signing, "_rpc", AsyncMock(side_effect=["0x1", "0x5208", "0x3b9aca00"]))
+
+        signer = signing.RelayerSigner(mode="cdp", address=_RELAYER, version="v2")
+        await signing._broadcast_cdp_transaction(
+            signer=signer,
+            rpc_url="https://rpc.invalid",
+            to=_USDC,
+            data="0xcf092995",
+            chain_id=1,
+            idempotency_key="0x" + "ab" * 32,
+        )
+        args = stub.evm.send_transaction.await_args.args
+        assert args[1].as_dict()["chainId"] == 1
+        assert args[2] == "ethereum"

@@ -88,8 +88,12 @@ Lowest effort is not necessarily thinking-off, and it does not reserve a fixed v
 | `CDP_NETWORK` | CDP network: `base-sepolia` (testnet) or `base` (mainnet) |
 | `AGENT_WALLET_MAX_BALANCE_USDC` | Max USDC per agent wallet (default: 100000000 = $100) |
 | `USDC_TX_CONFIRM_TIMEOUT_SECONDS` | Seconds to wait for on-chain tx receipt after a USDC transfer (default: `90`). Base mainnet can experience 60–90s delays under congestion. |
-| `AGENT_SIGNING_ENABLED` | Enable non-custodial EIP-3009 session-grant payments (default: `false`). Startup fails when enabled without `AGENT_SIGNING_RELAYER_PRIVATE_KEY`. |
-| `AGENT_SIGNING_RELAYER_PRIVATE_KEY` | Hex private key of the gas-only relayer that broadcasts pre-signed USDC transfers. Never fund this key with user USDC. |
+| `AGENT_SIGNING_ENABLED` | Enable non-custodial EIP-3009 session-grant payments (default: `false`). Startup fails when enabled without a usable relayer signer. |
+| `AGENT_SIGNING_RELAYER_MODE` | `cdp` (TEE-held key, preferred), `local` (env private key), or `auto` (default: CDP when configured, otherwise local with a startup warning). |
+| `AGENT_SIGNING_RELAYER_CDP_ACCOUNT` | CDP account name or address of the active gas-only relayer. Required in `cdp` mode; its key never leaves CDP's TEE. |
+| `AGENT_SIGNING_RELAYER_KEY_VERSION` | Version label recorded on payment audit events; bump when rotating the relayer key. |
+| `AGENT_SIGNING_RELAYER_RETIRED_ACCOUNTS` | Comma-separated retired relayer accounts/versions. An active account or version on this list fails closed. |
+| `AGENT_SIGNING_RELAYER_PRIVATE_KEY` | Hex private key used only in `local` mode. Never fund this key with user USDC. |
 | `SESSION_GRANT_MAX_AUTHORIZATIONS` | Maximum pre-signed authorizations accepted per session grant (default: `20`). |
 | `SESSION_GRANT_MAX_VALIDITY_HOURS` | Maximum authorization validity horizon from registration time (default: `24`). |
 | `SESSION_GRANT_DAILY_CAP_USDC` | Global rolling 24h outflow cap across session grants, in atomic USDC (default: `5000000` = $5). |
@@ -103,7 +107,7 @@ Lowest effort is not necessarily thinking-off, and it does not reserve a fixed v
 | `COINGECKO_API_KEY` | CoinGecko API key for live price data (optional; rate-limited without key) |
 | `DEBANK_API_KEY` | DeBank Cloud API key for DeBank-backed wallet tools (`get_wallet_positions`, `get_wallet_approvals`, and `get_wallet_history`) (optional; tools return a configuration error when unset) |
 | `TAVILY_API_KEY` | Tavily API key for the `web_search` tool (optional; web search disabled without it) |
-| `ETHEREUM_RPC_URL` | Ethereum mainnet JSON-RPC URL (required by Ethereum-based tools) |
+| `ETHEREUM_RPC_URL` | Ethereum mainnet JSON-RPC URL (required by Ethereum-based tools and EIP-3009 session grants on chain 1) |
 | `BASE_RPC_URL` | Base L2 JSON-RPC URL (required by Base-based tools). Public verified-outcome tasks read historical state at finalized blocks, so this endpoint must be archive-capable when `VOR_ENABLED` and `LABELING_ENABLED` are set |
 | `BASE_SEPOLIA_RPC_URL` | Base Sepolia JSON-RPC URL for EIP-3009 simulation and receipt checks on chain 84532 |
 | `LANGSMITH_TRACING` | Enable LangSmith tracing (default: `false`) |

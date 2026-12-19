@@ -957,7 +957,23 @@ class Settings(BaseSettings):
     agent_signing_relayer_private_key: str = Field(
         default="",
         repr=False,
-        description="Hex private key of the gas-only relayer that broadcasts pre-authorized USDC transfers",
+        description="Hex private key of the gas-only relayer; used only in 'local' mode",
+    )
+    agent_signing_relayer_mode: str = Field(
+        default="auto",
+        description="Relayer signing mode: 'cdp' (TEE-held key), 'local' (env private key), or 'auto'",
+    )
+    agent_signing_relayer_cdp_account: str = Field(
+        default="",
+        description="CDP account name or address of the active gas-only relayer (TEE-held key)",
+    )
+    agent_signing_relayer_key_version: str = Field(
+        default="1",
+        description="Relayer key version label recorded on payment audit events; bump on rotation",
+    )
+    agent_signing_relayer_retired_accounts: str = Field(
+        default="",
+        description="Comma-separated retired CDP relayer accounts/private-key versions; never used for signing",
     )
     session_grant_max_authorizations: int = Field(
         default=20,
