@@ -21,6 +21,7 @@ def register_routers(app: FastAPI) -> None:
         agent_decisions,
         agent_event_triggers,
         agent_schedules,
+        agent_signing,
         agent_tools,
         auth,
         billing,
@@ -47,6 +48,7 @@ def register_routers(app: FastAPI) -> None:
     app.include_router(agent_decisions.router)
     app.include_router(agent_schedules.router)
     app.include_router(agent_event_triggers.router)
+    app.include_router(agent_signing.router)
     app.include_router(a2a_messages.router)
     app.include_router(usage.router)
     app.include_router(billing.router)

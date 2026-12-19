@@ -19,6 +19,7 @@ _RPC_URL = "https://sepolia.base.org"
 def _mock_settings(base_rpc_url: str = _RPC_URL, timeout: int = 10):
     s = MagicMock()
     s.base_rpc_url = base_rpc_url
+    s.base_sepolia_rpc_url = ""
     s.usdc_tx_confirm_timeout_seconds = timeout
     s.cdp_network = "base-sepolia"
     s.agent_wallet_enabled = True
@@ -149,6 +150,24 @@ class TestVerifyUsdcTransfer:
         # Confirm it called the public fallback URL, not an empty string.
         call_args = mock_client.post.call_args
         assert "sepolia.base.org" in call_args[0][0]
+
+    @pytest.mark.anyio
+    async def test_base_sepolia_rpc_takes_precedence(self, monkeypatch):
+        """Testnet receipts resolve against the Sepolia endpoint, not mainnet BASE_RPC_URL."""
+        s = _mock_settings(base_rpc_url="https://mainnet.invalid")
+        s.base_sepolia_rpc_url = "https://sepolia.invalid"
+        monkeypatch.setattr("teardrop.agent_wallets.get_settings", lambda: s)
+        mock_resp = MagicMock()
+        mock_resp.raise_for_status = MagicMock()
+        mock_resp.json = MagicMock(return_value=_rpc_receipt_response("0x1"))
+        with patch("httpx.AsyncClient") as mock_client_cls:
+            mock_client = AsyncMock()
+            mock_client.post = AsyncMock(return_value=mock_resp)
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=False)
+            mock_client_cls.return_value = mock_client
+            assert await verify_usdc_transfer(_TX_HASH, chain_id=84532, timeout_seconds=5) is True
+        assert mock_client.post.call_args[0][0] == "https://sepolia.invalid"
 
     @pytest.mark.anyio
     async def test_polls_until_receipt_appears(self, monkeypatch):

@@ -30,7 +30,7 @@ from tools.registry import ToolDefinition
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_CHAIN_IDS = frozenset({1, 8453})
+SUPPORTED_CHAIN_IDS = frozenset({1, 8453, 84532})
 MAX_CALLS = 8
 _MAX_CALLDATA_HEX_CHARS = 2 + 2 * 49_152
 _MAX_ABI_LEN = 65_536

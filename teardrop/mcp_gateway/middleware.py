@@ -18,7 +18,8 @@ from starlette.responses import JSONResponse, Response
 from teardrop.auth import decode_access_token, is_machine_credential_revoked
 from teardrop.config import get_settings
 from teardrop.mcp_gateway._abuse import _anonymous_failure_budget, _anonymous_ip_limit, _record_unbilled_failure, _request_ip
-from teardrop.mcp_gateway._payment_gate import _PaymentGateMixin
+from teardrop.mcp_gateway._org_context import reset_caller_org_id, set_caller_org_id
+from teardrop.mcp_gateway._payment_gate import _PaymentGateMixin, _tool_call_name
 from teardrop.mcp_gateway._payments import _wants_mcp_payment_signal
 from teardrop.mcp_gateway._settlement import _SettlementMixin
 from teardrop.mcp_gateway._transport import (
@@ -229,6 +230,18 @@ class MCPGatewayMiddleware(_PaymentGateMixin, _SettlementMixin, BaseHTTPMiddlewa
         if rate_limit_response is not None:
             return rate_limit_response
 
+        # Opt-in tenant gate: only tools that authorize spend need a trusted org.
+        # Anonymous x402/MPP callers and unrelated tools are unaffected.
+        if method == "tools/call":
+            from tools import registry
+
+            tool_def = registry.get(_tool_call_name(data) or "")
+            if tool_def is not None and tool_def.requires_org_context and not getattr(request.state, "mcp_org_id", None):
+                return JSONResponse(
+                    status_code=200,
+                    content=_jsonrpc_error(rpc_id, -32603, "This tool requires an authenticated org context."),
+                )
+
         # ── Phase 2: credit billing gate ──────────────────────────────────
         pending_debit = await self._billing_gate(request)
         if isinstance(pending_debit, Response):
@@ -243,11 +256,14 @@ class MCPGatewayMiddleware(_PaymentGateMixin, _SettlementMixin, BaseHTTPMiddlewa
             )
 
         # ── Forward to MCPServer ──────────────────────────────────────────
+        org_token = set_caller_org_id(getattr(request.state, "mcp_org_id", None))
         try:
             response = await call_next(request)
         except Exception:
             await self._release_x402_reservation(request)
             raise
+        finally:
+            reset_caller_org_id(org_token)
 
         # ── Post-response: settle billing ─────────────────────────────────
         if response.status_code == 200 and pending_debit is not None:

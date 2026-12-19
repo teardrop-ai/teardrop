@@ -17,6 +17,23 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
+# Circle-issued native USDC per EIP-155 chain. Verified against
+# https://developers.circle.com/stablecoins/usdc-contract-addresses
+USDC_CONTRACT_ADDRESSES: dict[int, str] = {
+    1: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    8453: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    84532: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+}
+
+
+def usdc_address_for_chain(chain_id: int) -> str:
+    """Return the Circle-issued USDC address for a supported chain."""
+    try:
+        return USDC_CONTRACT_ADDRESSES[int(chain_id)]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"Unsupported chain_id={chain_id} for USDC session grants") from exc
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -461,6 +478,7 @@ class Settings(BaseSettings):
     # ── Web3 / SIWE ────────────────────────────────────────────────────────────
     ethereum_rpc_url: str = Field(default="", description="Ethereum mainnet JSON-RPC URL (Alchemy/Infura/etc.)")
     base_rpc_url: str = Field(default="", description="Base L2 JSON-RPC URL")
+    base_sepolia_rpc_url: str = Field(default="", description="Base Sepolia JSON-RPC URL for testnet session grants")
     siwe_domain: str = Field(default="", description="Expected domain in SIWE messages (defaults to app_host if empty)")
     siwe_nonce_ttl_seconds: int = Field(default=300, description="SIWE nonce validity window in seconds")
 
@@ -929,6 +947,34 @@ class Settings(BaseSettings):
     agent_wallet_max_balance_usdc: int = Field(
         default=100_000_000,
         description="Maximum USDC balance per agent wallet in atomic units (100_000_000 = $100)",
+    )
+
+    # ── Non-custodial session grants (EIP-3009) ────────────────────────────────
+    agent_signing_enabled: bool = Field(
+        default=False,
+        description="Enable non-custodial EIP-3009 session-grant payments; requires a gas-funded relayer key",
+    )
+    agent_signing_relayer_private_key: str = Field(
+        default="",
+        repr=False,
+        description="Hex private key of the gas-only relayer that broadcasts pre-authorized USDC transfers",
+    )
+    session_grant_max_authorizations: int = Field(
+        default=20,
+        ge=1,
+        le=100,
+        description="Maximum pre-signed authorizations accepted in one session grant",
+    )
+    session_grant_max_validity_hours: int = Field(
+        default=24,
+        ge=1,
+        le=720,
+        description="Maximum validity horizon (hours from now) accepted for a session authorization",
+    )
+    session_grant_daily_cap_usdc: int = Field(
+        default=5_000_000,
+        ge=0,
+        description="Global rolling 24h cap across all session-grant payments, in atomic USDC",
     )
 
     @property

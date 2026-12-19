@@ -101,6 +101,13 @@ class ToolDefinition(BaseModel):
             "tools remain callable via MCP tools/call and bindable in agent runs."
         ),
     )
+    requires_org_context: bool = Field(
+        default=False,
+        description=(
+            "When true, execution requires a trusted caller org id from the agent run or MCP gateway. "
+            "Use only for tools that authorize fund movement."
+        ),
+    )
     implementation: Callable[..., Any] = Field(..., description="Async callable that executes the tool")
 
     # Deprecation lifecycle

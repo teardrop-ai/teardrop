@@ -112,7 +112,23 @@ async def test_created_server_registers_registry_tools_only():
 
     mod = importlib.import_module("tools.mcp_server")
 
-    assert await _names(mod.create_mcp_server()) == {tool.name for tool in registry.list_latest() if tool.catalog_visible}
+    expected = {tool.name for tool in registry.list_latest() if tool.catalog_visible}
+    assert await _names(mod.create_mcp_server()) == expected
+
+
+async def test_payment_tool_is_registered_but_catalog_hidden():
+    mod = importlib.import_module("tools.mcp_server")
+    server = mod.create_mcp_server()
+
+    assert "execute_usdc_payment" not in await _names(server)
+    assert server._tool_manager.get_tool("execute_usdc_payment") is not None
+
+
+async def test_payment_tool_opts_in_to_org_context():
+    from tools import registry
+
+    assert registry.get("execute_usdc_payment").requires_org_context is True
+    assert registry.get("calculate").requires_org_context is False
 
 
 async def test_catalog_hidden_tool_is_unlisted_but_still_callable(monkeypatch):

@@ -77,6 +77,7 @@ class _RunContext:
         "recalled",
         "llm_config",
         "org_name",
+        "org_id",
         "credit_balance_usdc",
         "is_promotional_credit",
         "persisted_excluded_tools",
@@ -92,6 +93,7 @@ class _RunContext:
         llm_config: dict | None,
         org_name: str,
         credit_balance_usdc: int | None,
+        org_id: str = "",
         is_promotional_credit: bool = False,
         persisted_excluded_tools: list[str] | None = None,
     ) -> None:
@@ -101,6 +103,7 @@ class _RunContext:
         self.recalled = recalled
         self.llm_config = llm_config
         self.org_name = org_name
+        self.org_id = org_id
         self.credit_balance_usdc = credit_balance_usdc
         self.is_promotional_credit = is_promotional_credit
         self.persisted_excluded_tools = persisted_excluded_tools or []
@@ -300,7 +303,7 @@ async def run_agent_once(
 
     invoke_result: Any = None
     try:
-        with agent_run_context(AgentRunContext(ctx.org_lc_tools, ctx.org_tools_by_name)):
+        with agent_run_context(AgentRunContext(ctx.org_lc_tools, ctx.org_tools_by_name, org_id=getattr(ctx, "org_id", ""))):
             invoke_result = await asyncio.wait_for(
                 ctx.graph.ainvoke(initial_state, config),
                 timeout=timeout_seconds,
@@ -607,6 +610,7 @@ async def _prepare_run_context(
         llm_config=llm_config,
         org_name=org_name,
         credit_balance_usdc=credit_balance_usdc,
+        org_id=org_id,
         is_promotional_credit=promotional_credit,
         persisted_excluded_tools=persisted_excluded_tools,
     )

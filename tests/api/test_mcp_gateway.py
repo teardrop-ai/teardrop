@@ -888,6 +888,95 @@ async def test_auth_gate_passes_valid_token(mcp_client, test_jwt_token):
 
 
 @pytest.mark.asyncio
+async def test_flagged_tool_receives_trusted_org_from_bearer(test_settings, test_jwt_token, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from teardrop import config
+    from teardrop.mcp_gateway import MCPGatewayMiddleware
+    from tools.mcp_server import build_mcp_app, create_mcp_server
+
+    monkeypatch.setenv("MCP_AUTH_ENABLED", "true")
+    monkeypatch.setenv("MCP_AUTH_AUDIENCE", "teardrop-mcp")
+    monkeypatch.setenv("MCP_BILLING_ENABLED", "false")
+    monkeypatch.setenv("MCP_X402_ENABLED", "false")
+    config.get_settings.cache_clear()
+
+    import teardrop.agent_signing as signing
+
+    execute = AsyncMock(return_value={"tx_hash": "0xtx", "value_usdc": 1})
+    original = signing.execute_authorized_payment
+    signing.execute_authorized_payment = execute
+    mcp = create_mcp_server()
+    app = FastAPI(lifespan=lambda _: mcp.session_manager.run())
+    app.add_middleware(MCPGatewayMiddleware)
+    app.mount("/tools/mcp", build_mcp_app(mcp))
+    body = {
+        "jsonrpc": "2.0",
+        "id": 9,
+        "method": "tools/call",
+        "params": {
+            "name": "execute_usdc_payment",
+            "arguments": {
+                "grant_id": "g",
+                "to_address": "0x3333333333333333333333333333333333333333",
+                "amount_usdc": 1,
+            },
+        },
+    }
+    try:
+        async with app.router.lifespan_context(app):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                resp = await client.post(
+                    "/tools/mcp",
+                    json=body,
+                    headers={"Authorization": f"Bearer {test_jwt_token}"},
+                )
+    finally:
+        signing.execute_authorized_payment = original
+        config.get_settings.cache_clear()
+    assert resp.status_code == 200, resp.text
+    execute.assert_awaited_once()
+    assert execute.await_args.kwargs["org_id"] == "test-org-id"
+
+
+@pytest.mark.asyncio
+async def test_flagged_tool_rejected_without_authenticated_org(test_settings, monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+
+    from teardrop import config
+
+    monkeypatch.setenv("MCP_AUTH_ENABLED", "false")
+    monkeypatch.setenv("MCP_BILLING_ENABLED", "false")
+    monkeypatch.setenv("MCP_X402_ENABLED", "false")
+    config.get_settings.cache_clear()
+    from teardrop.main import app
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post(
+            "/tools/mcp",
+            content=json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 10,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "execute_usdc_payment",
+                        "arguments": {
+                            "grant_id": "g",
+                            "to_address": "0x3333333333333333333333333333333333333333",
+                            "amount_usdc": 1,
+                        },
+                    },
+                }
+            ),
+            headers={"Content-Type": "application/json"},
+        )
+    assert resp.status_code == 200, resp.text
+    assert "authenticated org" in resp.text
+    config.get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("aud", "expected_401"), [("teardrop-mcp", False), ("other-app", True)])
 async def test_auth_gate_enforces_audience_on_scoped_tokens(mcp_client, test_settings, aud, expected_401):
     from teardrop.auth import create_access_token

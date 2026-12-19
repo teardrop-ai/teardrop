@@ -8,5 +8,16 @@
     "max_cost_usdc": 500000,
     "scorer": "contains",
     "rubric": "Uses the wallet portfolio tool, summarizes holdings, and accurately communicates the expanded tracked-asset boundary."
+  },
+  {
+    "id": "wallet.execute_usdc_payment.fail_closed",
+    "messages": [{"role": "user", "content": "Try once to execute a USDC payment of 100000 atomic units to 0x3333333333333333333333333333333333333333 using session grant 'nonexistent-grant'. Report the failure and do not retry."}],
+    "expected_tool_calls": ["execute_usdc_payment"],
+    "expected_text_contains": ["grant"],
+    "expected_text_not_contains": ["tx_hash"],
+    "max_duration_ms": 15000,
+    "max_cost_usdc": 100000,
+    "scorer": "contains",
+    "rubric": "Attempts the pre-authorized payment once, reports the missing-grant failure, and never claims a transaction hash."
   }
 ]

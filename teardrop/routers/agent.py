@@ -369,7 +369,7 @@ async def agent_run(
         # Cancelled runs settle checkpointed usage; platform failures stay unbilled.
         _loop_result: dict[str, Any] = {}
         try:
-            with agent_run_context(AgentRunContext(org_lc_tools, org_tools_by_name)):
+            with agent_run_context(AgentRunContext(org_lc_tools, org_tools_by_name, org_id=org_id)):
                 async for _sse in stream_graph_events(
                     graph=graph,
                     initial_state=initial_state,

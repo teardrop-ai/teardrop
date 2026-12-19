@@ -57,6 +57,7 @@ from teardrop.llm_config import close_llm_config_db, init_llm_config_db
 from teardrop.memory import close_memory_db, init_memory_db
 from teardrop.model_catalogue import close_model_catalogue_db, init_model_catalogue_db, load_snapshot
 from teardrop.retention import close_retention_db, init_retention_db
+from teardrop.session_grants import close_session_grants_db, init_session_grants_db
 from teardrop.telemetry_tasks import close_telemetry_tasks, init_telemetry_tasks
 from teardrop.tool_exclusions import close_tool_exclusions_db, init_tool_exclusions_db
 from teardrop.usage import close_usage_db, init_usage_db
@@ -122,6 +123,7 @@ def build_lifespan(validate_production_config: Callable[[Settings], None]):
         except Exception:
             logger.warning("Model catalogue snapshot load failed; using static catalogue only", exc_info=True)
         await init_agent_wallets_db(pool)
+        await init_session_grants_db(pool)
         await init_scheduling_db(pool)
         await init_tool_exclusions_db(pool)
         await init_labeling_db(pool)
@@ -203,6 +205,7 @@ def build_lifespan(validate_production_config: Callable[[Settings], None]):
         close_funnel_counters()
         close_a2a_tasks_db()
         await close_agent_wallets_db()
+        await close_session_grants_db()
         await close_benchmarks_db()
         await close_model_catalogue_db()
         await close_llm_config_db()

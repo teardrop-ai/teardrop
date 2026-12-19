@@ -115,6 +115,7 @@ def _get_rpc_url(chain_id: int) -> str:
     urls: dict[int, str | None] = {
         1: settings.ethereum_rpc_url,
         8453: settings.base_rpc_url,
+        84532: settings.base_sepolia_rpc_url,
     }
     url = urls.get(chain_id)
     if not url:

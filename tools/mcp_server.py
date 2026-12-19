@@ -32,6 +32,8 @@ from tools.capabilities import (
     set_capability_manifest,
 )
 
+# Tool-level authorization is handled by ToolDefinition.requires_org_context
+# and the gateway's trusted-org gate; no name-based deny list is kept here.
 logger = logging.getLogger(__name__)
 # Qualified `org/tool` names are billing keys; SEP-986 would warn on every refresh.
 logging.getLogger("mcp.shared.tool_name_validation").setLevel(logging.ERROR)

@@ -14,6 +14,7 @@ from typing import Any, Iterator, Mapping, Sequence
 class AgentRunContext:
     org_tools: Sequence[Any]
     org_tools_by_name: Mapping[str, Any]
+    org_id: str = ""
 
 
 _RUN_CONTEXT: ContextVar[AgentRunContext | None] = ContextVar("agent_run_context", default=None)

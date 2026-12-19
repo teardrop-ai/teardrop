@@ -737,6 +737,51 @@
         "title": "AuthMeResponse",
         "type": "object"
       },
+      "AuthorizationInput": {
+        "properties": {
+          "nonce": {
+            "maxLength": 66,
+            "minLength": 66,
+            "title": "Nonce",
+            "type": "string"
+          },
+          "signature": {
+            "maxLength": 132,
+            "minLength": 132,
+            "title": "Signature",
+            "type": "string"
+          },
+          "to_address": {
+            "title": "To Address",
+            "type": "string"
+          },
+          "valid_after": {
+            "minimum": 0.0,
+            "title": "Valid After",
+            "type": "integer"
+          },
+          "valid_before": {
+            "minimum": 0.0,
+            "title": "Valid Before",
+            "type": "integer"
+          },
+          "value_usdc": {
+            "exclusiveMinimum": 0.0,
+            "title": "Value Usdc",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nonce",
+          "to_address",
+          "value_usdc",
+          "valid_after",
+          "valid_before",
+          "signature"
+        ],
+        "title": "AuthorizationInput",
+        "type": "object"
+      },
       "BillingBalanceResponse": {
         "properties": {
           "balance_usdc": {
@@ -1121,6 +1166,59 @@
           "prompt"
         ],
         "title": "CreateEventTriggerRequest",
+        "type": "object"
+      },
+      "CreateGrantRequest": {
+        "properties": {
+          "authorizations": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorizationInput"
+            },
+            "title": "Authorizations",
+            "type": "array"
+          },
+          "chain_id": {
+            "title": "Chain Id",
+            "type": "integer"
+          },
+          "destinations": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Destinations",
+            "type": "array"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "owner_address": {
+            "title": "Owner Address",
+            "type": "string"
+          },
+          "per_tx_cap_usdc": {
+            "exclusiveMinimum": 0.0,
+            "title": "Per Tx Cap Usdc",
+            "type": "integer"
+          },
+          "rolling_24h_cap_usdc": {
+            "exclusiveMinimum": 0.0,
+            "title": "Rolling 24H Cap Usdc",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "owner_address",
+          "chain_id",
+          "destinations",
+          "per_tx_cap_usdc",
+          "rolling_24h_cap_usdc",
+          "expires_at"
+        ],
+        "title": "CreateGrantRequest",
         "type": "object"
       },
       "CreateInviteRequest": {
@@ -2237,6 +2335,67 @@
           "items"
         ],
         "title": "EventTriggerListResponse",
+        "type": "object"
+      },
+      "GrantResponse": {
+        "properties": {
+          "authorization_count": {
+            "default": 0,
+            "title": "Authorization Count",
+            "type": "integer"
+          },
+          "chain_id": {
+            "title": "Chain Id",
+            "type": "integer"
+          },
+          "destinations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Destinations",
+            "type": "array"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "org_id": {
+            "title": "Org Id",
+            "type": "string"
+          },
+          "owner_address": {
+            "title": "Owner Address",
+            "type": "string"
+          },
+          "per_tx_cap_usdc": {
+            "title": "Per Tx Cap Usdc",
+            "type": "integer"
+          },
+          "rolling_24h_cap_usdc": {
+            "title": "Rolling 24H Cap Usdc",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "org_id",
+          "owner_address",
+          "chain_id",
+          "destinations",
+          "per_tx_cap_usdc",
+          "rolling_24h_cap_usdc",
+          "expires_at",
+          "status"
+        ],
+        "title": "GrantResponse",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -6625,7 +6784,7 @@
   "info": {
     "description": "The open API and billing gateway for autonomous economic agents",
     "title": "Teardrop",
-    "version": "2.13.0"
+    "version": "2.14.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -9409,6 +9568,101 @@
         "summary": "List Agent Schedule Runs",
         "tags": [
           "Agent"
+        ]
+      }
+    },
+    "/agent/signing/grants": {
+      "post": {
+        "description": "Register a session grant whose authorizations were signed by the caller's linked wallet.",
+        "operationId": "register_session_grant_agent_signing_grants_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGrantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Register Session Grant",
+        "tags": [
+          "Agent Signing"
+        ]
+      }
+    },
+    "/agent/signing/grants/{grant_id}/revoke": {
+      "post": {
+        "description": "Revoke an org-owned grant; pending authorizations become unusable.",
+        "operationId": "revoke_session_grant_agent_signing_grants__grant_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "title": "Grant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke Session Grant",
+        "tags": [
+          "Agent Signing"
         ]
       }
     },

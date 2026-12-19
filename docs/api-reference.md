@@ -121,6 +121,8 @@ The zero-cost tools `calculate`, `get_datetime`, `count_text_stats`, and `discov
 
 The public `/tools/mcp` `tools/list` exposes catalog-visible platform tools by bare name; anonymous and Bearer callers receive the same listing. Catalog-hidden commodity tools (`catalog_visible=False` on their `ToolDefinition`) are not advertised but stay fully callable via `tools/call`. Each listed entry carries `_meta["teardrop/price"] = {"cost_usdc": <atomic USDC>, "unit": "call"}`. Listings refresh every five minutes, and `tools/call` always bills the live price. Bearer callers settle each call against prepaid credit; anonymous callers are challenged with x402, or execute free when the tool's price is `0`.
 
+`execute_usdc_payment` is catalog-hidden but callable via `tools/call` only with an authenticated org (`requires_org_context=True` on its `ToolDefinition`). The gateway passes its trusted `org_id` to the tool; anonymous x402/MPP callers get a JSON-RPC error before execution or billing. Other tools, including write tools without this flag, are unchanged.
+
 Credit callers may bound any call with `params._meta["teardrop/max_cost_usdc"]` (non-negative integer, atomic USDC); the charged amount never exceeds it. Org and principal pause and 24-hour caps still apply, and the per-org MCP rate limit applies. Rejected, failed, and unaffordable calls are not charged.
 
 | HTTP | JSON-RPC code | Meaning |

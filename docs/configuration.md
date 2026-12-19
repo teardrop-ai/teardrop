@@ -88,6 +88,11 @@ Lowest effort is not necessarily thinking-off, and it does not reserve a fixed v
 | `CDP_NETWORK` | CDP network: `base-sepolia` (testnet) or `base` (mainnet) |
 | `AGENT_WALLET_MAX_BALANCE_USDC` | Max USDC per agent wallet (default: 100000000 = $100) |
 | `USDC_TX_CONFIRM_TIMEOUT_SECONDS` | Seconds to wait for on-chain tx receipt after a USDC transfer (default: `90`). Base mainnet can experience 60–90s delays under congestion. |
+| `AGENT_SIGNING_ENABLED` | Enable non-custodial EIP-3009 session-grant payments (default: `false`). Startup fails when enabled without `AGENT_SIGNING_RELAYER_PRIVATE_KEY`. |
+| `AGENT_SIGNING_RELAYER_PRIVATE_KEY` | Hex private key of the gas-only relayer that broadcasts pre-signed USDC transfers. Never fund this key with user USDC. |
+| `SESSION_GRANT_MAX_AUTHORIZATIONS` | Maximum pre-signed authorizations accepted per session grant (default: `20`). |
+| `SESSION_GRANT_MAX_VALIDITY_HOURS` | Maximum authorization validity horizon from registration time (default: `24`). |
+| `SESSION_GRANT_DAILY_CAP_USDC` | Global rolling 24h outflow cap across session grants, in atomic USDC (default: `5000000` = $5). |
 | `TOOL_BREAKER_ENABLED` | `true` to auto-deactivate webhook tools that repeatedly fail (default: `true`) |
 | `TOOL_BREAKER_THRESHOLD` | Consecutive failures within the window that trip the breaker (default: `5`) |
 | `TOOL_BREAKER_WINDOW_SECONDS` | Sliding-window duration in seconds for failure counting (default: `600`) |
@@ -100,6 +105,7 @@ Lowest effort is not necessarily thinking-off, and it does not reserve a fixed v
 | `TAVILY_API_KEY` | Tavily API key for the `web_search` tool (optional; web search disabled without it) |
 | `ETHEREUM_RPC_URL` | Ethereum mainnet JSON-RPC URL (required by Ethereum-based tools) |
 | `BASE_RPC_URL` | Base L2 JSON-RPC URL (required by Base-based tools). Public verified-outcome tasks read historical state at finalized blocks, so this endpoint must be archive-capable when `VOR_ENABLED` and `LABELING_ENABLED` are set |
+| `BASE_SEPOLIA_RPC_URL` | Base Sepolia JSON-RPC URL for EIP-3009 simulation and receipt checks on chain 84532 |
 | `LANGSMITH_TRACING` | Enable LangSmith tracing (default: `false`) |
 | `LANGSMITH_API_KEY` | LangSmith API key for tracing |
 | `LANGSMITH_PROJECT` | LangSmith project name (default: `teardrop`) |
