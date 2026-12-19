@@ -19,6 +19,7 @@ _RPC_URL = "https://sepolia.base.org"
 def _mock_settings(base_rpc_url: str = _RPC_URL, timeout: int = 10):
     s = MagicMock()
     s.base_rpc_url = base_rpc_url
+    s.ethereum_rpc_url = ""
     s.base_sepolia_rpc_url = ""
     s.usdc_tx_confirm_timeout_seconds = timeout
     s.cdp_network = "base-sepolia"
@@ -119,14 +120,13 @@ class TestVerifyUsdcTransfer:
                 await verify_usdc_transfer(_TX_HASH, chain_id=84532, timeout_seconds=1)
 
     @pytest.mark.anyio
-    async def test_no_rpc_url_raises_value_error(self, monkeypatch):
-        """No base_rpc_url and unsupported chain → ValueError."""
+    async def test_no_ethereum_rpc_url_raises_value_error(self, monkeypatch):
+        """Chain 1 requires ETHEREUM_RPC_URL and fails closed when unset."""
         s = _mock_settings(base_rpc_url="")
-        s.cdp_network = "base-sepolia"
+        s.ethereum_rpc_url = ""
         monkeypatch.setattr("teardrop.agent_wallets.get_settings", lambda: s)
 
         with pytest.raises(ValueError, match="No RPC URL available"):
-            # chain_id=1 has no fallback in _FALLBACK_RPC
             await verify_usdc_transfer(_TX_HASH, chain_id=1, timeout_seconds=5)
 
     @pytest.mark.anyio
