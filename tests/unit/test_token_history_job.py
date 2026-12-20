@@ -63,7 +63,12 @@ class FakeDexClient:
         self.calls.append((chain_id, list(addresses)))
         if self.error:
             raise self.error
-        return self.pairs
+        wanted = {address.lower() for address in addresses}
+        return [
+            pair
+            for pair in self.pairs
+            if any(str(pair.get(side, {}).get("address", "")).lower() in wanted for side in ("baseToken", "quoteToken"))
+        ]
 
 
 class FakeStore:
@@ -335,7 +340,7 @@ class TestRun:
 
 
 class TestRunDexCapture:
-    pairs = [{"volume": {"h24": 350.0}, "liquidity": {"usd": 50_000.0}}]
+    pairs = [{"baseToken": {"address": "0xabc"}, "volume": {"h24": 350.0}, "liquidity": {"usd": 50_000.0}}]
     addresses = {"bitcoin": dex.DexAddress("ethereum", "0xabc")}
 
     def test_mapped_token_writes_one_dex_row(self):
@@ -351,6 +356,55 @@ class TestRunDexCapture:
         assert result.exit_code == 0 and result.dex_inserted == 1
         assert store.dex_inserted == [("bitcoin", NOW.replace(microsecond=0), "ethereum", 350.0, 50_000.0, 1)]
         assert dex_client.calls == [("ethereum", ["0xabc"])]
+
+    def test_batched_tokens_get_distinct_volumes(self):
+        store = FakeStore()
+        dex_client = FakeDexClient(
+            [
+                {"baseToken": {"address": "0xabc"}, "volume": {"h24": 100.0}, "liquidity": {"usd": 20_000.0}},
+                {"baseToken": {"address": "0xdef"}, "volume": {"h24": 250.0}, "liquidity": {"usd": 30_000.0}},
+            ]
+        )
+        result = job.run(
+            _wl("bitcoin", "ethereum"),
+            store,
+            FakeClient([_coin("bitcoin"), _coin("ethereum")]),
+            now=NOW,
+            dex_client=dex_client,
+            address_map={
+                "bitcoin": dex.DexAddress("ethereum", "0xabc"),
+                "ethereum": dex.DexAddress("ethereum", "0xdef"),
+            },
+        )
+        assert result.exit_code == 0 and result.dex_inserted == 2
+        assert store.dex_inserted == [
+            ("bitcoin", NOW.replace(microsecond=0), "ethereum", 100.0, 20_000.0, 1),
+            ("ethereum", NOW.replace(microsecond=0), "ethereum", 250.0, 30_000.0, 1),
+        ]
+        assert dex_client.calls == [("ethereum", ["0xabc", "0xdef"])]
+
+    def test_quote_token_pair_counts_for_tracked_token(self):
+        store = FakeStore()
+        dex_client = FakeDexClient(
+            [
+                {
+                    "baseToken": {"address": "0xweth"},
+                    "quoteToken": {"address": "0xdef"},
+                    "volume": {"h24": 60.0},
+                    "liquidity": {"usd": 25_000.0},
+                }
+            ]
+        )
+        result = job.run(
+            _wl("ethereum"),
+            store,
+            FakeClient([_coin("ethereum")]),
+            now=NOW,
+            dex_client=dex_client,
+            address_map={"ethereum": dex.DexAddress("ethereum", "0xdef")},
+        )
+        assert result.exit_code == 0
+        assert store.dex_inserted == [("ethereum", NOW.replace(microsecond=0), "ethereum", 60.0, 25_000.0, 1)]
 
     def test_unmapped_token_warns_but_still_succeeds(self, capsys):
         store = FakeStore()

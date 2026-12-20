@@ -11,8 +11,9 @@ import pytest
 from scripts.token_history import dexscreener as dex
 
 
-def _pair(volume: float | None, liquidity: float) -> dict:
+def _pair(volume: float | None, liquidity: float, address: str = "0xabc") -> dict:
     return {
+        "baseToken": {"address": address},
         "volume": {"h24": volume},
         "liquidity": {"usd": liquidity},
     }
@@ -75,6 +76,34 @@ class TestAggregatePairs:
         pairs = [_pair(5.0, 100.0)]
         assert dex.aggregate_pairs(pairs, min_liquidity_usd=50) == (5.0, 100.0, 1)
         assert dex.aggregate_pairs(pairs, min_liquidity_usd=200) == (0.0, 0.0, 0)
+
+
+class TestPairsByToken:
+    def test_groups_pairs_by_either_token_address_case_insensitively(self):
+        pairs = [
+            _pair(100.0, 20_000.0, "0xAbC"),
+            {
+                "baseToken": {"address": "0xother"},
+                "quoteToken": {"address": "0xDEF"},
+                "volume": {"h24": 250.0},
+                "liquidity": {"usd": 30_000.0},
+            },
+            _pair(9.0, 20_000.0, "0xunrelated"),
+        ]
+        assert dex.pairs_by_token(pairs, ["0xabc", "0xDEF", "0xmissing"]) == {
+            "0xabc": [pairs[0]],
+            "0xdef": [pairs[1]],
+            "0xmissing": [],
+        }
+
+    def test_pair_between_two_tracked_tokens_counts_for_both(self):
+        pair = {
+            "baseToken": {"address": "0xAbC"},
+            "quoteToken": {"address": "0xdef"},
+            "volume": {"h24": 100.0},
+            "liquidity": {"usd": 20_000.0},
+        }
+        assert dex.pairs_by_token([pair], ["0xabc", "0xdef"]) == {"0xabc": [pair], "0xdef": [pair]}
 
 
 class TestDexScreenerClient:

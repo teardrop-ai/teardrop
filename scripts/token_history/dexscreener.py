@@ -156,6 +156,19 @@ class DexScreenerClient:
         return pairs
 
 
+def pairs_by_token(pairs: Iterable[dict[str, Any]], addresses: Sequence[str]) -> dict[str, list[dict[str, Any]]]:
+    """Group fetched pairs by every requested address appearing as base or quote token."""
+    grouped: dict[str, list[dict[str, Any]]] = {address.lower(): [] for address in addresses}
+    for pair in pairs:
+        matched: set[str] = set()
+        for side in ("baseToken", "quoteToken"):
+            address = str((pair.get(side) or {}).get("address") or "").lower()
+            if address in grouped and address not in matched:
+                grouped[address].append(pair)
+                matched.add(address)
+    return grouped
+
+
 def _number(value: Any) -> float | None:
     if value is None or isinstance(value, bool):
         return None

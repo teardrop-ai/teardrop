@@ -497,7 +497,7 @@ def _capture_dex(
 ) -> None:
     """Fetch/store DEX volume for mapped tokens; API errors never fail the CoinGecko run."""
     timestamps: dict[str, dt.datetime] = {}
-    from scripts.token_history.dexscreener import DexScreenerError, aggregate_pairs
+    from scripts.token_history.dexscreener import DexScreenerError, aggregate_pairs, pairs_by_token
 
     by_chain: dict[str, list[str]] = collections.defaultdict(list)
     for row in rows:
@@ -517,13 +517,16 @@ def _capture_dex(
         except DexScreenerError as exc:
             _err(f"[warn] DEX capture failed for {chain_id}/{', '.join(token_ids)}: {exc}")
             continue
-        volume, liquidity, count = aggregate_pairs(pairs)
-        dex_rows = [(token_id, timestamps[token_id], chain_id, volume, liquidity, count) for token_id in token_ids]
+        grouped = pairs_by_token(pairs, addresses)
+        dex_rows: list[tuple[str, Any, str, float, float, int]] = []
+        for token_id, address in zip(token_ids, addresses):
+            volume, liquidity, count = aggregate_pairs(grouped.get(address.lower(), []))
+            dex_rows.append((token_id, timestamps[token_id], chain_id, volume, liquidity, count))
+            _log(f"  {token_id}: DEX 24h volume={volume:,.0f} over {count} pair(s) on {chain_id} ({address})")
         if dry_run:
             result.dex_inserted += len(dex_rows)
         else:
             result.dex_inserted += store.insert_dex(dex_rows)
-        _log(f"  {', '.join(token_ids)}: DEX 24h volume={volume:,.0f} over {count} pair(s) on {chain_id}")
 
 
 def run(
