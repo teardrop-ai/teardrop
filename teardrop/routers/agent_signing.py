@@ -84,6 +84,7 @@ class GrantResponse(BaseModel):
     org_id: str
     owner_address: str
     chain_id: int
+    chain_scope: str
     destinations: list[str]
     per_tx_cap_usdc: int
     rolling_24h_cap_usdc: int
@@ -99,6 +100,7 @@ def _grant_response(grant, authorization_count: int = 0) -> JSONResponse:
             "org_id": grant.org_id,
             "owner_address": grant.owner_address,
             "chain_id": grant.chain_id,
+            "chain_scope": get_settings().grant_chain_scope(grant.chain_id),
             "destinations": grant.destinations,
             "per_tx_cap_usdc": grant.per_tx_cap_usdc,
             "rolling_24h_cap_usdc": grant.rolling_24h_cap_usdc,
@@ -130,6 +132,10 @@ async def register_session_grant(
         )
 
     settings = get_settings()
+    try:
+        settings.grant_chain_scope(body.chain_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     if len(body.authorizations) > settings.session_grant_max_authorizations:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

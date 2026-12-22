@@ -23,17 +23,18 @@ from teardrop.session_grants import (
 
 _KEY = "0x" + "44" * 32
 _USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+_L1_USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
 _RECIPIENT = "0x" + "33" * 20
 _OWNER = "0x" + "55" * 20
 _RELAYER = Account.from_key(_KEY).address
 
 
-def _grant(*, status: str = "active") -> SessionGrant:
+def _grant(*, status: str = "active", chain_id: int = 84532) -> SessionGrant:
     return SessionGrant(
         id="grant-1",
         org_id="org-1",
         owner_address=_OWNER,
-        chain_id=84532,
+        chain_id=chain_id,
         destinations=[_RECIPIENT],
         per_tx_cap_usdc=1_000_000,
         rolling_24h_cap_usdc=5_000_000,
@@ -66,6 +67,9 @@ def settings(monkeypatch):
         agent_signing_relayer_retired_accounts="",
         cdp_configured=False,
         session_grant_daily_cap_usdc=5_000_000,
+        authority_chain_id=1,
+        execution_chain_id=8453,
+        ethereum_rpc_url="https://l1.invalid",
         base_rpc_url="https://rpc.invalid",
         base_sepolia_rpc_url="https://sepolia.invalid",
         usdc_tx_confirm_timeout_seconds=1,
@@ -74,9 +78,9 @@ def settings(monkeypatch):
     return value
 
 
-def _mock_pipeline(monkeypatch, *, delta: str = "100000", status: str = "active"):
+def _mock_pipeline(monkeypatch, *, delta: str = "100000", status: str = "active", usdc_address: str = _USDC):
     async def fake_simulate(*, from_address: str, calls, chain_id: int):
-        changes = [] if from_address == _RELAYER else [{"token": _USDC, "delta_raw": delta}]
+        changes = [] if from_address == _RELAYER else [{"token": usdc_address, "delta_raw": delta}]
         return {"all_succeeded": True, "calls": [{"status": "success"}], "balance_changes": changes}
 
     mocks = {
@@ -107,6 +111,21 @@ class TestExecuteAuthorizedPayment:
         assert signing._broadcast_transaction.await_args.kwargs["signer"].mode == "local"
         assert all(call.kwargs["detail"].get("signer_version") == "v1" for call in mocks["record_grant_event"].await_args_list)
         assert any(call.kwargs.get("event_type") == "payment_broadcast" for call in mocks["record_grant_event"].await_args_list)
+
+    async def test_authority_chain_uses_local_relayer(self, settings, monkeypatch):
+        settings.agent_signing_relayer_mode = "auto"
+        settings.cdp_configured = True
+        settings.agent_signing_relayer_cdp_account = "td-relayer-v2"
+        mocks = _mock_pipeline(monkeypatch, usdc_address=_L1_USDC)
+        monkeypatch.setattr(signing.session_grants, "get_grant", AsyncMock(return_value=_grant(chain_id=1)))
+        monkeypatch.setattr(signing, "_rpc_url_for_chain", lambda chain_id: "https://l1.invalid")
+
+        result = await signing.execute_authorized_payment("grant-1", _RECIPIENT, 100_000, org_id="org-1")
+        assert result == {"tx_hash": "0xtx", "value_usdc": 100_000}
+        broadcast = signing._broadcast_transaction.await_args.kwargs
+        assert broadcast["signer"].mode == "local"
+        assert broadcast["chain_id"] == 1
+        mocks["consume_authorization"].assert_awaited_once()
 
     async def test_simulation_mismatch_never_broadcasts(self, settings, monkeypatch):
         mocks = _mock_pipeline(monkeypatch, delta="0")
@@ -310,6 +329,27 @@ class TestRelayerSignerResolution:
 
         with pytest.raises(RuntimeError, match="retired"):
             await signing.resolve_relayer_signer()
+
+    async def test_authority_chain_forces_local_even_when_cdp_is_configured(self, settings, monkeypatch):
+        import cdp
+
+        settings.agent_signing_relayer_mode = "auto"
+        settings.agent_signing_relayer_cdp_account = "td-relayer-v2"
+        settings.cdp_configured = True
+        monkeypatch.setattr(cdp, "CdpClient", _CdpStub)
+
+        signer = await signing.resolve_relayer_signer(chain_id=1)
+        assert signer.mode == "local"
+        assert signer.private_key == _KEY
+
+    async def test_authority_chain_without_local_key_fails_closed(self, settings):
+        settings.agent_signing_relayer_mode = "auto"
+        settings.cdp_configured = True
+        settings.agent_signing_relayer_cdp_account = "td-relayer-v2"
+        settings.agent_signing_relayer_private_key = ""
+
+        with pytest.raises(RuntimeError, match="AGENT_SIGNING_RELAYER_PRIVATE_KEY"):
+            await signing.resolve_relayer_signer(chain_id=1)
 
     async def test_local_mode_derives_address_from_key(self, settings):
         signer = await signing.resolve_relayer_signer()

@@ -479,6 +479,14 @@ class Settings(BaseSettings):
     ethereum_rpc_url: str = Field(default="", description="Ethereum mainnet JSON-RPC URL (Alchemy/Infura/etc.)")
     base_rpc_url: str = Field(default="", description="Base L2 JSON-RPC URL")
     base_sepolia_rpc_url: str = Field(default="", description="Base Sepolia JSON-RPC URL for testnet session grants")
+    authority_chain_id: int = Field(
+        default=1,
+        description="EVM chain ID treated as the authority for identity and authorization",
+    )
+    execution_chain_id: int = Field(
+        default=8453,
+        description="EVM chain ID used for high-volume execution and settlement",
+    )
     siwe_domain: str = Field(default="", description="Expected domain in SIWE messages (defaults to app_host if empty)")
     siwe_nonce_ttl_seconds: int = Field(default=300, description="SIWE nonce validity window in seconds")
 
@@ -503,6 +511,14 @@ class Settings(BaseSettings):
     @property
     def effective_siwe_domain(self) -> str:
         return self.siwe_domain or self.app_host
+
+    def grant_chain_scope(self, chain_id: int) -> str:
+        """Classify a grant chain as authority or execution; fail closed on unknown chains."""
+        if chain_id == self.authority_chain_id:
+            return "authority"
+        if chain_id in USDC_CONTRACT_ADDRESSES:
+            return "execution"
+        raise ValueError(f"chain_id={chain_id} has no configured USDC contract")
 
     # ── Postgres (Neon) ────────────────────────────────────────────────────────
     database_url: str = Field(
@@ -1239,6 +1255,11 @@ class Settings(BaseSettings):
                 # Hash credentials can't prove which challenge a transfer paid; a shared address
                 # would let x402 and top-up settlements be re-presented as MPP payments.
                 raise ValueError("mpp_recipient must be a dedicated address, not an x402 treasury address")
+        if self.authority_chain_id == self.execution_chain_id:
+            raise ValueError("authority_chain_id and execution_chain_id must differ")
+        for name in ("authority_chain_id", "execution_chain_id"):
+            if getattr(self, name) not in USDC_CONTRACT_ADDRESSES:
+                raise ValueError(f"{name} must be a chain with a configured Circle USDC contract")
         min_scheduled_timeout = self.agent_llm_timeout_seconds + self.agent_tool_executor_timeout_seconds + 60
         if self.scheduled_runs_execution_timeout_seconds < min_scheduled_timeout:
             raise ValueError(

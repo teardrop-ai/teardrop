@@ -2348,6 +2348,10 @@
             "title": "Chain Id",
             "type": "integer"
           },
+          "chain_scope": {
+            "title": "Chain Scope",
+            "type": "string"
+          },
           "destinations": {
             "items": {
               "type": "string"
@@ -2389,6 +2393,7 @@
           "org_id",
           "owner_address",
           "chain_id",
+          "chain_scope",
           "destinations",
           "per_tx_cap_usdc",
           "rolling_24h_cap_usdc",

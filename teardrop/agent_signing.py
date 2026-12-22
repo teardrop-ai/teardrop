@@ -55,12 +55,13 @@ class RelayerSigner:
     private_key: str = field(default="", repr=False)
 
 
-async def resolve_relayer_signer() -> RelayerSigner:
+async def resolve_relayer_signer(*, chain_id: int | None = None) -> RelayerSigner:
     """Resolve the active relayer, failing closed on retired or missing config.
 
     ``cdp`` keeps the signing key inside Coinbase's TEE. ``local`` is an
     explicit dev fallback; ``auto`` prefers CDP when credentials and an
-    account are configured.
+    account are configured. Authority-chain grants always use ``local`` so
+    L1 authorization does not depend on CDP.
     """
     settings = get_settings()
     mode = settings.agent_signing_relayer_mode
@@ -71,8 +72,9 @@ async def resolve_relayer_signer() -> RelayerSigner:
     if not version or version.lower() in retired:
         raise RuntimeError("Relayer key version is empty or retired")
 
+    force_local = chain_id is not None and chain_id == settings.authority_chain_id
     account_ref = settings.agent_signing_relayer_cdp_account.strip()
-    use_cdp = mode == "cdp" or (mode == "auto" and bool(settings.cdp_configured) and bool(account_ref))
+    use_cdp = not force_local and (mode == "cdp" or (mode == "auto" and bool(settings.cdp_configured) and bool(account_ref)))
     if use_cdp:
         if not settings.cdp_configured:
             raise RuntimeError("CDP relayer requires CDP_API_KEY_ID, CDP_API_KEY_SECRET, and CDP_WALLET_SECRET")
@@ -85,10 +87,12 @@ async def resolve_relayer_signer() -> RelayerSigner:
             account = await cdp.evm.get_account(**lookup)
         return RelayerSigner(mode="cdp", address=Web3.to_checksum_address(account.address), version=version)
 
-    if mode == "cdp":
+    if mode == "cdp" and not force_local:
         raise RuntimeError("CDP relayer requires AGENT_SIGNING_RELAYER_CDP_ACCOUNT")
     key = settings.agent_signing_relayer_private_key.strip()
     if not key:
+        if force_local:
+            raise RuntimeError("Authority-chain grants require AGENT_SIGNING_RELAYER_PRIVATE_KEY (local relayer)")
         raise RuntimeError("No relayer signer configured; set a CDP account or a local private key")
     account = Account.from_key(key)
     if account.address.lower() in retired:
@@ -311,7 +315,7 @@ async def execute_authorized_payment(grant_id: str, to_address: str, amount_usdc
 
     # Resolve the signer before consuming an authorization: a broken or retired
     # key config must never burn the user's pre-signed payload.
-    signer = await resolve_relayer_signer()
+    signer = await resolve_relayer_signer(chain_id=grant.chain_id)
     cap = min(grant.rolling_24h_cap_usdc, settings.session_grant_daily_cap_usdc)
     authorization = await session_grants.consume_authorization(grant_id, recipient, amount, global_daily_cap_usdc=cap)
     usdc_address = usdc_address_for_chain(grant.chain_id)

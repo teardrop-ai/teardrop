@@ -24,6 +24,24 @@ def test_onboarding_credit_is_disabled_by_default():
     assert s.onboarding_credit_usdc == 500_000
 
 
+def test_grant_chain_scope_classifies_authority_and_execution():
+    s = Settings()
+    assert s.authority_chain_id == 1
+    assert s.execution_chain_id == 8453
+    assert s.grant_chain_scope(1) == "authority"
+    assert s.grant_chain_scope(8453) == "execution"
+    assert s.grant_chain_scope(84532) == "execution"
+    with pytest.raises(ValueError, match="no configured USDC contract"):
+        s.grant_chain_scope(999)
+
+
+def test_authority_and_execution_chains_must_be_distinct_and_usdc_backed():
+    with pytest.raises(ValueError, match="must differ"):
+        Settings(authority_chain_id=8453)
+    with pytest.raises(ValueError, match="configured Circle USDC"):
+        Settings(execution_chain_id=999)
+
+
 def test_onboarding_credit_amount_is_bounded():
     with pytest.raises(ValueError):
         Settings(onboarding_credit_usdc=0)
