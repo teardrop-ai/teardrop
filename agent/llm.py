@@ -33,10 +33,9 @@ try:
 except ImportError:
     ChatGoogleGenerativeAI = None  # type: ignore[assignment,misc]
 
-try:
-    from langchain_anthropic import ChatAnthropic
-except ImportError:
-    ChatAnthropic = None  # type: ignore[assignment,misc]
+# Anthropic is BYOK-only; load its SDK on first use instead of at app import.
+# Keep a patchable module attribute for existing tests and callers.
+ChatAnthropic: Any = None
 
 logger = logging.getLogger(__name__)
 
@@ -265,8 +264,13 @@ def create_llm_from_config(config: dict[str, Any]) -> BaseChatModel:
         return ChatGoogleGenerativeAI(**kwargs)  # type: ignore[arg-type]
 
     if provider == "anthropic":
+        global ChatAnthropic
         if ChatAnthropic is None:
-            raise RuntimeError("langchain-anthropic is not installed. Run: pip install langchain-anthropic")
+            try:
+                from langchain_anthropic import ChatAnthropic as _ChatAnthropic
+            except ImportError as exc:
+                raise RuntimeError("langchain-anthropic is not installed. Run: pip install langchain-anthropic") from exc
+            ChatAnthropic = _ChatAnthropic
         return ChatAnthropic(
             **common,
             api_key=api_key,

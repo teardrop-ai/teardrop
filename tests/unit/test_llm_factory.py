@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -15,6 +17,7 @@ from anthropic import AsyncAnthropic, DefaultAsyncHttpxClient
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from openai import AsyncOpenAI
 
+import agent.llm as agent_llm
 from agent.llm import (
     ALLOWED_PROVIDERS,
     BYOK_ONLY_PROVIDERS,
@@ -324,6 +327,18 @@ class TestCreateLlmFromConfig:
     def test_anthropic_is_retired(self):
         with pytest.raises(ValueError, match="Unknown provider 'anthropic'"):
             create_llm_from_config(_make_config(provider="anthropic"))
+
+    def test_anthropic_sdk_not_imported_at_module_import(self):
+        code = "import sys, agent.llm; assert 'langchain_anthropic' not in sys.modules"
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+        assert result.returncode == 0, result.stderr
+
+    def test_anthropic_missing_package_fails_at_use(self, monkeypatch):
+        monkeypatch.setattr(agent_llm, "ChatAnthropic", None)
+        monkeypatch.setitem(sys.modules, "langchain_anthropic", None)
+        config = _make_config(provider="anthropic", is_byok=True)
+        with pytest.raises(RuntimeError, match="langchain-anthropic is not installed"):
+            create_llm_from_config(config)
 
     @patch("agent.llm.ChatAnthropic")
     def test_anthropic_byok(self, mock_cls):
