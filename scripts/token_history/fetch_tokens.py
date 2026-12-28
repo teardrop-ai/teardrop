@@ -506,6 +506,8 @@ def _capture_dex(
         entry = address_map.get(token_id)
         if entry is None:
             _log(f"[warn] no DEX address for {token_id}; skipping DEX capture")
+        elif getattr(entry, "cex_only", False):
+            _log(f"  {token_id}: CEX-only; skipping DEX capture")
         elif token_id not in already:
             already.add(token_id)
             by_chain[entry.chain_id].append(token_id)
@@ -521,6 +523,9 @@ def _capture_dex(
         dex_rows: list[tuple[str, Any, str, float, float, int]] = []
         for token_id, address in zip(token_ids, addresses):
             volume, liquidity, count = aggregate_pairs(grouped.get(address.lower(), []))
+            if count == 0:
+                _log(f"  {token_id}: no qualifying DEX pair on {chain_id}; leaving on-chain volume unknown ({address})")
+                continue
             dex_rows.append((token_id, timestamps[token_id], chain_id, volume, liquidity, count))
             _log(f"  {token_id}: DEX 24h volume={volume:,.0f} over {count} pair(s) on {chain_id} ({address})")
         if dry_run:

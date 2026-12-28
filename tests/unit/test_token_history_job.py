@@ -419,6 +419,34 @@ class TestRunDexCapture:
         assert result.exit_code == 0 and store.dex_inserted == []
         assert "no DEX address for bitcoin" in capsys.readouterr().out
 
+    def test_cex_only_token_is_skipped(self, capsys):
+        store, dex_client = FakeStore(), FakeDexClient(self.pairs)
+        result = job.run(
+            _wl("bitcoin"),
+            store,
+            FakeClient([_coin("bitcoin")]),
+            now=NOW,
+            dex_client=dex_client,
+            address_map={"bitcoin": dex.DexAddress("bitcoin", "bitcoin", cex_only=True)},
+        )
+        assert result.exit_code == 0 and result.dex_inserted == 0
+        assert store.dex_inserted == [] and dex_client.calls == []
+        assert "CEX-only" in capsys.readouterr().out
+
+    def test_no_qualifying_pair_leaves_dex_volume_unknown(self, capsys):
+        store, dex_client = FakeStore(), FakeDexClient([])
+        result = job.run(
+            _wl("bitcoin"),
+            store,
+            FakeClient([_coin("bitcoin")]),
+            now=NOW,
+            dex_client=dex_client,
+            address_map=self.addresses,
+        )
+        assert result.exit_code == 0 and result.dex_inserted == 0
+        assert store.dex_inserted == []
+        assert "leaving on-chain volume unknown" in capsys.readouterr().out
+
     def test_dex_error_keeps_coingecko_inserts_and_exit_code(self, capsys):
         store = FakeStore()
         dex_client = FakeDexClient(error=dex.DexScreenerError("HTTP 503"))

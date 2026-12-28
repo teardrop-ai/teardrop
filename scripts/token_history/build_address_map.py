@@ -131,8 +131,8 @@ NATIVE_FALLBACKS = {
 
 
 def is_placeholder(choice: DexAddress) -> bool:
-    """Placeholder native ids use address == chain_id until a real address is supplied."""
-    return choice.address == choice.chain_id
+    """Native ids with no DEX contract are marked cex_only or use address == chain_id."""
+    return choice.cex_only or choice.address == choice.chain_id
 
 
 def choose_address(
@@ -253,7 +253,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         client.http.close()
 
     payload = json.dumps(
-        {k: {"chain_id": v.chain_id, "address": v.address} for k, v in addresses.items()}, indent=2, sort_keys=True
+        {
+            k: {"chain_id": v.chain_id, "address": v.address, **({"cex_only": True} if v.cex_only else {})}
+            for k, v in addresses.items()
+        },
+        indent=2,
+        sort_keys=True,
     )
     print(payload)
     _info(f"Mapped {len(addresses)} of {len(watchlist.token_ids)} active token(s) from {watchlist.source}.")

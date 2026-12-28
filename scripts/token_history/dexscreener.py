@@ -14,6 +14,9 @@ The address bridge is a Render Secret File (``WATCHLIST_ADDRESSES_PATH``):
     {"bitcoin": {"chain_id": "ethereum", "address": "0x..."}}
 
 Tokens without an entry are skipped with a warning; they do not fail the run.
+Entries marked ``"cex_only": true`` (native L1s with no canonical DEX contract
+or mint) are skipped without a DexScreener request or a ``token_dex_volume``
+row, so "no on-chain data" is never recorded as zero liquidity.
 """
 
 from __future__ import annotations
@@ -50,6 +53,7 @@ class DexScreenerError(RuntimeError):
 class DexAddress:
     chain_id: str
     address: str
+    cex_only: bool = False
 
 
 def load_address_map(path: str | Path | None = None) -> dict[str, DexAddress]:
@@ -76,7 +80,12 @@ def load_address_map(path: str | Path | None = None) -> dict[str, DexAddress]:
         missing = [key for key in ("chain_id", "address") if not isinstance(entry.get(key), str) or not entry[key].strip()]
         if missing:
             raise AddressMapError(f"DEX address for {token_id!r} is missing {', '.join(missing)}")
-        result[token_id.strip()] = DexAddress(chain_id=entry["chain_id"].strip(), address=entry["address"].strip())
+        cex_only = entry.get("cex_only", False)
+        if not isinstance(cex_only, bool):
+            raise AddressMapError(f"DEX address for {token_id!r} has a non-boolean cex_only")
+        result[token_id.strip()] = DexAddress(
+            chain_id=entry["chain_id"].strip(), address=entry["address"].strip(), cex_only=cex_only
+        )
     return result
 
 

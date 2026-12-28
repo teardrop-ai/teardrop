@@ -60,7 +60,11 @@ CoinGecko cannot split DEX from CEX volume, so DexScreener (no API key) supplies
 Native L1s have no CoinGecko contract entry; the generator uses WETH/wSOL for
 ETH/SOL. Other native or unresolved ids get a flagged placeholder
 (`chain_id == address`) so validation passes, but they yield no DEX volume until
-you supply real addresses via `--native-overrides`.
+you supply real addresses via `--native-overrides`. Mark such ids explicitly
+with `"cex_only": true` in the sidecar: they are skipped without a DexScreener
+request or a `token_dex_volume` row. Tokens whose pairs all fall below the
+liquidity floor likewise get no row, so unknown on-chain volume is never stored
+as a zero.
 
 The job stores summed pair volume in `token_dex_volume` (`CREATE TABLE IF NOT
 EXISTS`, the only DDL it runs; skipped with `--dry-run`/`--no-dex`). Pairs below
@@ -101,6 +105,8 @@ not committed; nothing from `notes/` is committed.
 | More than `TOKEN_HISTORY_MAX_PRUNE` tokens would be pruned | snapshot written; **prune skipped**; exit 1. Re-run once with `--max-prune N` if intended |
 | Token already has a row for today (UTC) | skipped; reruns only fill gaps |
 | Token has no DEX address in the sidecar | warning logged; DEX capture skipped for it; exit code unaffected |
+| Token marked `cex_only` in the sidecar | no DexScreener request, no DEX row; exit code unaffected |
+| No pair clears the liquidity floor | no DEX row written (volume stays unknown, not zero); exit code unaffected |
 | DexScreener request fails | logged; CoinGecko row still written; exit code unaffected |
 | DEX address sidecar has bad JSON or missing keys | exit 2, nothing fetched or written |
 

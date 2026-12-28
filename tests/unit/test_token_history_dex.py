@@ -33,11 +33,13 @@ class TestLoadAddressMap:
     def test_reads_valid_sidecar(self, tmp_path):
         path = tmp_path / "addresses.json"
         path.write_text(
-            '{"bitcoin": {"chain_id": "ethereum", "address": "0xabc"}, "solana": {"chain_id": "solana", "address": "So111"}}'
+            '{"bitcoin": {"chain_id": "ethereum", "address": "0xabc"}, "solana": {"chain_id": "solana", "address": "So111"}, '
+            '"zcash": {"chain_id": "zcash", "address": "zcash", "cex_only": true}}'
         )
         assert dex.load_address_map(path) == {
             "bitcoin": dex.DexAddress("ethereum", "0xabc"),
             "solana": dex.DexAddress("solana", "So111"),
+            "zcash": dex.DexAddress("zcash", "zcash", cex_only=True),
         }
 
     def test_absent_path_is_empty(self, tmp_path, monkeypatch):
@@ -45,7 +47,16 @@ class TestLoadAddressMap:
         monkeypatch.delenv("WATCHLIST_ADDRESSES_PATH", raising=False)
         assert dex.load_address_map() == {}
 
-    @pytest.mark.parametrize("contents", ["{not json", '["bitcoin"]', '{"bitcoin": {"chain_id": "ethereum"}}', '{"bitcoin": 3}'])
+    @pytest.mark.parametrize(
+        "contents",
+        [
+            "{not json",
+            '["bitcoin"]',
+            '{"bitcoin": {"chain_id": "ethereum"}}',
+            '{"bitcoin": 3}',
+            '{"bitcoin": {"chain_id": "ethereum", "address": "0xabc", "cex_only": "yes"}}',
+        ],
+    )
     def test_malformed_sidecar_raises(self, tmp_path, contents):
         path = tmp_path / "addresses.json"
         path.write_text(contents)
