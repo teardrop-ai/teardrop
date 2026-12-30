@@ -13,17 +13,21 @@ import logging
 import re
 import uuid
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, AsyncIterator
 
 from eth_account import Account
 from eth_account.messages import encode_typed_data
 from psycopg.errors import UniqueViolation
 from pydantic import BaseModel
+from teardrop_wallet_policy import Policy
+from teardrop_wallet_policy import errors as policy_errors
+from teardrop_wallet_policy.models import Grant as PolicyGrant
 from web3 import Web3
 
 from shared.db_pool import PgPool
 from teardrop.config import get_settings, usdc_address_for_chain
+from teardrop.session_grants_store import SessionGrantsStore
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +166,42 @@ def _get_pool() -> PgPool:
     return _pool
 
 
+def _get_policy() -> Policy:
+    return Policy(SessionGrantsStore(_get_pool()))
+
+
+def _policy_grant(grant: SessionGrant) -> PolicyGrant:
+    return PolicyGrant(
+        id=grant.id,
+        owner_address=grant.owner_address,
+        chain_id=grant.chain_id,
+        verifying_contract=usdc_address_for_chain(grant.chain_id),
+        destinations=tuple(grant.destinations),
+        per_tx_cap_usdc=grant.per_tx_cap_usdc,
+        rolling_24h_cap_usdc=grant.rolling_24h_cap_usdc,
+        max_validity_hours=get_settings().session_grant_max_validity_hours,
+        expires_at=grant.expires_at,
+        status=grant.status,
+    )
+
+
+def _map_policy_error(exc: policy_errors.PolicyError) -> Exception:
+    mapping: dict[type[policy_errors.PolicyError], type[Exception]] = {
+        policy_errors.SignerMismatch: AuthorizationSignerMismatch,
+        policy_errors.DestinationInvalid: AuthorizationDestinationInvalid,
+        policy_errors.ExceedsPerTxCap: ExceedsPerTxCap,
+        policy_errors.ExceedsRollingCap: ExceedsRollingCap,
+        policy_errors.ExpiryInvalid: AuthorizationExpiryInvalid,
+        policy_errors.GrantExpired: GrantExpired,
+        policy_errors.GrantRevoked: GrantRevoked,
+        policy_errors.GrantUnavailable: GrantNotFound,
+        policy_errors.AuthorizationExhausted: AuthorizationExhausted,
+        policy_errors.NonceConflict: AuthorizationConflict,
+        policy_errors.InvalidInput: ValueError,
+    }
+    return mapping.get(type(exc), SessionGrantError)(str(exc))
+
+
 @asynccontextmanager
 async def _transaction() -> AsyncIterator[Any]:
     async with _get_pool().acquire() as conn:
@@ -215,48 +255,19 @@ def recover_authorization_signer(grant: SessionGrant, authorization: dict[str, A
 
 
 def validate_authorization(grant: SessionGrant, authorization: dict[str, Any]) -> dict[str, Any]:
-    """Validate an authorization's bounds and signature; return the normalized payload."""
-    settings = get_settings()
-    nonce = authorization.get("nonce")
-    signature = authorization.get("signature")
-    if not isinstance(nonce, str) or not _NONCE_RE.fullmatch(nonce):
-        raise ValueError("nonce must be 32 bytes of hex (0x-prefixed)")
-    if not isinstance(signature, str) or not _SIGNATURE_RE.fullmatch(signature):
-        raise AuthorizationSignerMismatch("signature must be a 65-byte 0x-prefixed hex string")
-
-    to_address = _checksum_address(authorization.get("to_address", ""), "to_address")
-    if to_address.lower() not in {addr.lower() for addr in grant.destinations}:
-        raise AuthorizationDestinationInvalid("Recipient is not in the grant destination allowlist")
-
+    """Validate via the wallet-policy package; return the normalized payload."""
     try:
-        value_usdc = int(authorization["value_usdc"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError("value_usdc must be an integer amount of atomic USDC") from exc
-    if value_usdc <= 0 or value_usdc > grant.per_tx_cap_usdc:
-        raise ExceedsPerTxCap("Authorization value is outside the grant per-transaction cap")
-
-    try:
-        valid_after = int(authorization["valid_after"])
-        valid_before = int(authorization["valid_before"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise AuthorizationExpiryInvalid("Authorization validity timestamps must be integers") from exc
-    now_ts = int(datetime.now(timezone.utc).timestamp())
-    max_before = int((datetime.now(timezone.utc) + timedelta(hours=settings.session_grant_max_validity_hours)).timestamp())
-    if valid_after < 0 or valid_before <= now_ts or valid_before > max_before or valid_after >= valid_before:
-        raise AuthorizationExpiryInvalid("Authorization validity window is past or beyond the allowed horizon")
-
-    normalized = {
-        "nonce": nonce.lower(),
-        "to_address": to_address,
-        "value_usdc": value_usdc,
-        "valid_after": valid_after,
-        "valid_before": valid_before,
-        "signature": signature,
+        draft = _get_policy().validate(_policy_grant(grant), authorization)
+    except policy_errors.PolicyError as exc:
+        raise _map_policy_error(exc) from exc
+    return {
+        "nonce": draft.nonce,
+        "to_address": draft.to_address,
+        "value_usdc": draft.value_usdc,
+        "valid_after": draft.valid_after,
+        "valid_before": draft.valid_before,
+        "signature": draft.signature,
     }
-    signer = recover_authorization_signer(grant, normalized)
-    if signer.lower() != grant.owner_address.lower():
-        raise AuthorizationSignerMismatch("Authorization signer does not match the grant owner")
-    return normalized
 
 
 # ─── Row mapping ──────────────────────────────────────────────────────────────
@@ -420,7 +431,7 @@ async def _add_authorizations_locked(
                 auth.valid_before,
                 auth.signature,
             )
-        except UniqueViolation as exc:
+        except (UniqueViolation, policy_errors.NonceConflict) as exc:
             raise AuthorizationConflict("Nonce already used on this chain") from exc
         created.append(auth)
     return created
@@ -429,92 +440,33 @@ async def _add_authorizations_locked(
 async def consume_authorization(
     grant_id: str, to_address: str, amount_usdc: int, global_daily_cap_usdc: int | None = None
 ) -> SessionAuthorization:
-    """Atomically claim one matching authorization after checking grant and global policy."""
+    """Atomically claim one matching authorization via the wallet-policy package."""
     if amount_usdc <= 0:
         raise ExceedsPerTxCap("Payment amount must be positive")
-    recipient = _checksum_address(to_address, "to_address")
-
-    async with _transaction() as conn:
-        row = await conn.fetchrow(
-            f"SELECT {_GRANT_COLUMNS} FROM session_grants WHERE id = $1 FOR UPDATE",
-            grant_id,
-        )
-        if row is None:
-            raise GrantNotFound("Grant not found")
-        grant = _grant_from_row(row)
-        if grant.status == "revoked":
-            raise GrantRevoked("Grant has been revoked")
-        if grant.expires_at <= datetime.now(timezone.utc):
-            raise GrantExpired("Grant has expired")
-        if amount_usdc > grant.per_tx_cap_usdc:
-            raise ExceedsPerTxCap("Payment exceeds the grant per-transaction cap")
-
-        spent = await conn.fetchval(
-            """
-            SELECT COALESCE(SUM(value_usdc), 0)
-            FROM session_authorizations
-            WHERE grant_id = $1 AND status = 'consumed' AND consumed_at >= NOW() - INTERVAL '24 hours'
-            """,
-            grant_id,
-        )
-        if int(spent or 0) + amount_usdc > grant.rolling_24h_cap_usdc:
-            raise ExceedsRollingCap("Payment exceeds the grant rolling 24h cap")
-
-        if global_daily_cap_usdc is not None:
-            # Serialized with every other session-grant payment so concurrent calls
-            # cannot jointly exceed the process-wide 24h outflow cap.
-            await conn.execute("SELECT pg_advisory_xact_lock(hashtext('session_grant_daily_outflow'))")
-            global_spent = await conn.fetchval(
-                """
-                SELECT COALESCE(SUM(value_usdc), 0)
-                FROM session_authorizations
-                WHERE status = 'consumed' AND consumed_at >= NOW() - INTERVAL '24 hours'
-                """
-            )
-            if int(global_spent or 0) + amount_usdc > global_daily_cap_usdc:
-                raise ExceedsRollingCap("Payment exceeds the global session-grant 24h cap")
-
-        auth_row = await conn.fetchrow(
-            f"""
-            SELECT {_AUTH_COLUMNS} FROM session_authorizations
-            WHERE grant_id = $1 AND LOWER(to_address) = LOWER($2) AND value_usdc = $3
-              AND status = 'pending' AND valid_after <= EXTRACT(EPOCH FROM NOW())::bigint
-              AND valid_before > EXTRACT(EPOCH FROM NOW())::bigint
-            ORDER BY valid_before ASC
-            FOR UPDATE SKIP LOCKED
-            LIMIT 1
-            """,
-            grant_id,
-            recipient,
-            amount_usdc,
-        )
-        if auth_row is None:
-            raise AuthorizationExhausted("No unused authorization matches this payment")
-        auth = _auth_from_row(auth_row)
-        updated = await conn.execute(
-            "UPDATE session_authorizations SET status = 'consumed', consumed_at = NOW() WHERE id = $1 AND status = 'pending'",
-            auth.id,
-        )
-        if "UPDATE 1" not in str(updated):
-            raise AuthorizationExhausted("Authorization was claimed concurrently")
-        return auth
+    try:
+        auth = await _get_policy().reserve(grant_id, to_address, amount_usdc, global_daily_cap_usdc=global_daily_cap_usdc)
+    except policy_errors.PolicyError as exc:
+        raise _map_policy_error(exc) from exc
+    return SessionAuthorization(
+        id=auth.id,
+        grant_id=auth.grant_id,
+        nonce=auth.nonce,
+        to_address=auth.to_address,
+        value_usdc=auth.value_usdc,
+        valid_after=auth.valid_after,
+        valid_before=auth.valid_before,
+        signature=auth.signature,
+    )
 
 
 async def mark_authorization_failed(auth_id: str) -> None:
     """Release a claimed authorization that never reached the network."""
-    await _get_pool().execute(
-        "UPDATE session_authorizations SET status = 'failed' WHERE id = $1 AND status = 'consumed' AND tx_hash = ''",
-        auth_id,
-    )
+    await _get_policy().release(auth_id)
 
 
 async def set_authorization_tx_hash(auth_id: str, tx_hash: str) -> None:
     """Record the broadcast transaction hash against a consumed authorization."""
-    await _get_pool().execute(
-        "UPDATE session_authorizations SET tx_hash = $2 WHERE id = $1 AND status = 'consumed'",
-        auth_id,
-        tx_hash,
-    )
+    await _get_policy().settle(auth_id, tx_hash)
 
 
 async def revoke_grant(grant_id: str, org_id: str) -> bool:

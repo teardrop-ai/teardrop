@@ -75,6 +75,9 @@ stripe>=10.0.0,<16.0.0
 # ─── Coinbase CDP (agent wallets) ─────────────────────────────────────────────
 cdp-sdk>=1.42.0
 
+# ─── Non-custodial wallet policy (external MIT package) ──────────────────────
+teardrop-wallet-policy==0.1.0
+
 # ─── Utilities ─────────────────────────────────────────────────────
 python-multipart>=0.0.32
 packaging>=24.0
