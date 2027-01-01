@@ -176,7 +176,7 @@ class _PaymentGateMixin:
                 request.state.mcp_x402_payment = payment_header
         mcp_signal = self._meta_payment(request) is not None or _wants_mcp_payment_signal(request)
         try:
-            requirements = await self._x402_tool_requirements(data)
+            requirements = await self._x402_tool_requirements(data, cached=not bool(payment_header))
         except Exception:
             logger.warning("x402 MCP tool pricing unavailable", exc_info=True)
             return JSONResponse(
@@ -240,7 +240,7 @@ class _PaymentGateMixin:
         if tool_name is None or not mpp_configured(settings):
             return None
         try:
-            cost = await self._resolve_tool_cost(tool_name)
+            cost = await self._resolve_tool_cost(tool_name, cached=True)
         except Exception:
             # x402 already priced this call; a pricing blip only drops the optional MPP offer.
             logger.warning("MPP offer pricing unavailable", exc_info=True)
@@ -307,21 +307,22 @@ class _PaymentGateMixin:
         return None
 
     @staticmethod
-    async def _resolve_tool_cost(tool_name: str) -> int:
-        from billing import get_current_pricing, get_tool_pricing_overrides, resolve_tool_cost
+    async def _resolve_tool_cost(tool_name: str, *, cached: bool = False) -> int:
+        """Resolve tool cost; ``cached`` is only for unauthenticated 402 challenges."""
+        from billing import get_current_pricing, get_live_pricing, get_tool_pricing_overrides, resolve_tool_cost
 
         overrides = await get_tool_pricing_overrides()
-        pricing = await get_current_pricing()
+        pricing = await (get_live_pricing() if cached else get_current_pricing())
         default_cost = pricing.tool_call_cost if pricing else 0
         return await resolve_tool_cost(tool_name, overrides, default_cost)
 
     @classmethod
-    async def _x402_tool_requirements(cls, data: dict) -> list | None:
+    async def _x402_tool_requirements(cls, data: dict, *, cached: bool = False) -> list | None:
         """Exact requirements priced at the called tool's cost, or the flat exact default."""
         from billing import build_exact_payment_requirements, get_payment_requirements
 
         tool_name = _tool_call_name(data)
-        tool_cost = await cls._resolve_tool_cost(tool_name) if tool_name is not None else 0
+        tool_cost = await cls._resolve_tool_cost(tool_name, cached=cached) if tool_name is not None else 0
         if tool_cost > 0:
             return build_exact_payment_requirements(tool_cost) or None
         # Never offer upto on MCP: it needs a one-time Permit2 approval most MCP payers lack.
@@ -331,7 +332,7 @@ class _PaymentGateMixin:
     async def _payment_probe_challenge(cls, request: Request) -> Response:
         """HTTP 402 for an anonymous non-JSON-RPC POST or non-SSE GET, priced as the declared Bazaar example call."""
         try:
-            requirements = await cls._x402_tool_requirements(_MCP_BAZAAR_INPUT_EXAMPLE)
+            requirements = await cls._x402_tool_requirements(_MCP_BAZAAR_INPUT_EXAMPLE, cached=True)
         except Exception:
             logger.warning("x402 MCP probe pricing unavailable", exc_info=True)
             return JSONResponse(

@@ -60,6 +60,8 @@ def _patch_billing(monkeypatch, *, tool_cost: int = 2_000):
         settle=AsyncMock(return_value=settled),
         release=AsyncMock(),
         record=AsyncMock(),
+        current_pricing=AsyncMock(return_value=None),
+        live_pricing=AsyncMock(return_value=None),
         body=None,
     )
     original_body = billing.build_402_response_body
@@ -76,7 +78,8 @@ def _patch_billing(monkeypatch, *, tool_cost: int = 2_000):
     monkeypatch.setattr(billing, "release_payment_nonce", mocks.release)
     monkeypatch.setattr(billing, "reserve_payer_spend", AsyncMock(return_value=True))
     monkeypatch.setattr(billing, "get_tool_pricing_overrides", AsyncMock(return_value={}))
-    monkeypatch.setattr(billing, "get_current_pricing", AsyncMock(return_value=None))
+    monkeypatch.setattr(billing, "get_current_pricing", mocks.current_pricing)
+    monkeypatch.setattr(billing, "get_live_pricing", mocks.live_pricing)
     monkeypatch.setattr(billing, "resolve_tool_cost", AsyncMock(return_value=tool_cost))
     monkeypatch.setattr("teardrop.usage.record_mcp_call_event", mocks.record)
     return mocks
@@ -303,6 +306,8 @@ async def test_payment_probe_resource_carries_bazaar_service_metadata(x402_gatew
     response = await _post_raw(b"{}", {"Content-Type": "application/json"})
 
     assert response.status_code == 402
+    mocks.live_pricing.assert_awaited()
+    mocks.current_pricing.assert_not_awaited()
     _assert_full_service_metadata(mocks.body["resource"])
     assert response.json()["resource"]["serviceName"] == "Teardrop"
 
@@ -475,6 +480,8 @@ async def test_verified_header_payment_settles_through_mounted_gateway(x402_gate
     assert (receipt.transaction, receipt.amount, receipt.network) == ("0xtx", "2000", "eip155:8453")
     assert response.headers["x-payment-response"] == response.headers["payment-response"]
     mocks.verify.assert_awaited_once_with("signed-payment", mocks.scoped)
+    mocks.current_pricing.assert_awaited()
+    mocks.live_pricing.assert_not_awaited()
     mocks.settle.assert_awaited_once()
     assert mocks.settle.await_args.kwargs["actual_cost_usdc"] == 2_000
     mocks.record.assert_awaited_once()
