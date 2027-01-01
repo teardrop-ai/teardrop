@@ -41,6 +41,7 @@ _pool: PgPool | None = None
 _task_queue: asyncio.Queue[tuple[str, Callable[[], Awaitable[None]]]] | None = None
 _worker_tasks: set[asyncio.Task[None]] = set()
 _worker_heartbeat_task: asyncio.Task[None] | None = None
+_active_inbound_task_ids: set[str] = set()
 _worker_owner_id = f"a2a-{uuid.uuid4()}"
 _task_lease_seconds = 60
 RECOVERY_INTERRUPTION_ERROR = "Task interrupted before its result was persisted."
@@ -448,6 +449,7 @@ async def _inbound_task_worker(queue: asyncio.Queue[tuple[str, Callable[[], Awai
         item: tuple[str, Callable[[], Awaitable[None]]] | None = None
         try:
             item = await queue.get()
+            _active_inbound_task_ids.add(item[0])
             await item[1]()
         except asyncio.CancelledError:
             if item is not None:
@@ -459,6 +461,7 @@ async def _inbound_task_worker(queue: asyncio.Queue[tuple[str, Callable[[], Awai
                 logger.exception("Inbound A2A worker failed task_id=%s", item[0])
         finally:
             if item is not None:
+                _active_inbound_task_ids.discard(item[0])
                 queue.task_done()
 
 
@@ -468,6 +471,8 @@ async def _inbound_task_heartbeat() -> None:
             await asyncio.sleep(max(1.0, _task_lease_seconds / 3))
         except asyncio.CancelledError:
             raise
+        if not _active_inbound_task_ids:
+            continue
         try:
             renewed = await renew_inbound_task_leases()
             if renewed:
@@ -521,6 +526,7 @@ async def stop_inbound_task_workers() -> None:
         task.cancel()
     await asyncio.gather(*worker_tasks, return_exceptions=True)
     _worker_tasks.clear()
+    _active_inbound_task_ids.clear()
 
     if queue is None:
         return

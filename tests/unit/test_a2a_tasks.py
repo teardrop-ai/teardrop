@@ -297,6 +297,34 @@ async def test_stop_workers_finalizes_active_and_queued_tasks(monkeypatch):
     assert sorted(interrupted) == ["active-task", "queued-task"]
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize(("active_ids", "expected_renewals"), [([], 0), (["task-1"], 1)])
+async def test_heartbeat_renews_leases_only_with_active_tasks(monkeypatch, active_ids, expected_renewals):
+    renewals: list[int] = []
+
+    async def fake_renew():
+        renewals.append(1)
+        return 0
+
+    real_sleep = asyncio.sleep
+    ticks = 0
+
+    async def one_tick_then_cancel(_delay):
+        nonlocal ticks
+        ticks += 1
+        if ticks > 1:
+            raise asyncio.CancelledError
+        await real_sleep(0)
+
+    monkeypatch.setattr(a2a_tasks, "renew_inbound_task_leases", fake_renew)
+    monkeypatch.setattr(a2a_tasks, "_active_inbound_task_ids", set(active_ids))
+    monkeypatch.setattr(a2a_tasks.asyncio, "sleep", one_tick_then_cancel)
+
+    await asyncio.gather(a2a_tasks._inbound_task_heartbeat(), return_exceptions=True)
+
+    assert len(renewals) == expected_renewals
+
+
 def test_finish_rejects_non_terminal_state():
     with pytest.raises(ValueError, match="not terminal"):
         import asyncio
