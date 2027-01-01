@@ -6,8 +6,7 @@ from __future__ import annotations
 
 from billing.context import _get_pool
 from teardrop.cache import TTLCache
-
-_PLATFORM_TOOL_PRICE_TTL_SECONDS = 60
+from teardrop.config import get_settings
 
 _platform_tool_caches: dict[str, TTLCache[int | None]] = {}
 
@@ -28,7 +27,7 @@ def _get_platform_tool_cache(tool_name: str) -> TTLCache[int | None]:
         _platform_tool_caches[tool_name] = TTLCache(
             name=f"platform_tool_price:{tool_name}",
             redis_key=f"teardrop:platform_tool_price:{tool_name}",
-            ttl_seconds_fn=lambda: _PLATFORM_TOOL_PRICE_TTL_SECONDS,
+            ttl_seconds_fn=lambda: get_settings().pricing_cache_ttl_seconds,
             loader=lambda: _load_platform_tool_price(tool_name),
             serialize=lambda v: str(v),
             deserialize=lambda raw: int(raw),

@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 import teardrop.config as config
-from billing.platform_pricing import _invalidate_platform_tool_cache, get_platform_tool_price
+from billing.platform_pricing import _get_platform_tool_cache, _invalidate_platform_tool_cache, get_platform_tool_price
 
 _PLATFORM_POOL = "billing.platform_pricing._get_pool"
 _PLATFORM_PRICE = "billing.platform_pricing.get_platform_tool_price"
@@ -28,6 +28,12 @@ class TestGetPlatformToolPrice:
         await _invalidate_platform_tool_cache()
         yield
         await _invalidate_platform_tool_cache()
+
+    @pytest.mark.anyio
+    async def test_ttl_follows_pricing_cache_setting(self, monkeypatch):
+        monkeypatch.setattr(config.get_settings(), "pricing_cache_ttl_seconds", 3600)
+
+        assert _get_platform_tool_cache("ttl_probe")._ttl_fn() == 3600
 
     @pytest.mark.anyio
     async def test_returns_price_for_active_tool(self, monkeypatch):
