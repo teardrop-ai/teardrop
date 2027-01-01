@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     app_host: str = "0.0.0.0"
     app_port: int = 8000
     app_log_level: Literal["debug", "info", "warning", "error", "critical"] = "info"
+    health_check_db: bool = Field(
+        default=False,
+        description="Probe Postgres on /health; disabled by default to preserve Neon scale-to-zero.",
+    )
 
     # ── Observability (Sentry) ────────────────────────────────────────────────
     # Empty DSN disables Sentry entirely (no SDK init, no network). The DSN is
@@ -894,7 +898,7 @@ class Settings(BaseSettings):
     a2a_inbound_task_recovery_interval_seconds: int = Field(
         default=30,
         ge=5,
-        le=300,
+        le=3600,
         description="Interval for reconciling expired asynchronous inbound A2A task leases.",
     )
     a2a_delegation_timeout_seconds: int = Field(
@@ -1106,7 +1110,7 @@ class Settings(BaseSettings):
     event_triggers_recovery_interval_seconds: int = Field(
         default=30,
         ge=5,
-        le=300,
+        le=3600,
         description="Interval for reconciling expired event-dispatch leases.",
     )
     event_triggers_recovery_batch_size: int = Field(

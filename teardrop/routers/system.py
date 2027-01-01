@@ -31,24 +31,27 @@ async def root() -> RedirectResponse:
 @router.get("/health", tags=["System"])
 async def health_check(request: Request) -> JSONResponse:
     """Liveness probe – returns service status, version, and DB connectivity."""
-    pool: PgPool | None = getattr(request.app.state, "pool", None)
-    if pool is not None:
-        try:
-            await pool.execute("SELECT 1")
-            postgres = "ok"
-        except Exception:
-            return JSONResponse(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                content={
-                    "status": "degraded",
-                    "service": "teardrop",
-                    "version": APP_VERSION,
-                    "environment": settings.app_env,
-                    "postgres": "error",
-                },
-            )
+    if settings.health_check_db:
+        pool: PgPool | None = getattr(request.app.state, "pool", None)
+        if pool is not None:
+            try:
+                await pool.execute("SELECT 1")
+                postgres = "ok"
+            except Exception:
+                return JSONResponse(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    content={
+                        "status": "degraded",
+                        "service": "teardrop",
+                        "version": APP_VERSION,
+                        "environment": settings.app_env,
+                        "postgres": "error",
+                    },
+                )
+        else:
+            postgres = "starting"
     else:
-        postgres = "starting"
+        postgres = "skipped"
 
     # Redis status.
     redis = get_redis()
@@ -61,7 +64,7 @@ async def health_check(request: Request) -> JSONResponse:
     else:
         redis_status = "disabled"
 
-    overall = "ok" if postgres == "ok" and redis_status != "error" else "degraded"
+    overall = "ok" if postgres in ("ok", "skipped") and redis_status != "error" else "degraded"
     return JSONResponse(
         content={
             "status": overall,

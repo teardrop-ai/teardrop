@@ -58,6 +58,31 @@ async def test_health_ok(api_client):
 
 
 @pytest.mark.anyio
+async def test_health_skips_db_probe_by_default(api_client, monkeypatch):
+    from teardrop.main import app
+    from teardrop.routers import system
+
+    monkeypatch.setattr(system.settings, "health_check_db", False)
+    app.state.pool.execute.reset_mock()
+    resp = await api_client.get("/health")
+    assert resp.status_code == 200
+    assert resp.json()["postgres"] == "skipped"
+    app.state.pool.execute.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_health_probes_db_when_enabled(api_client, monkeypatch):
+    from teardrop.main import app
+    from teardrop.routers import system
+
+    monkeypatch.setattr(system.settings, "health_check_db", True)
+    resp = await api_client.get("/health")
+    assert resp.status_code == 200
+    assert resp.json()["postgres"] == "ok"
+    app.state.pool.execute.assert_awaited_once_with("SELECT 1")
+
+
+@pytest.mark.anyio
 async def test_root_redirects_to_docs(api_client):
     resp = await api_client.get("/", follow_redirects=False)
     assert resp.status_code in (301, 302, 307, 308)

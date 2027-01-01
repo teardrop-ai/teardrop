@@ -172,6 +172,15 @@ def test_event_trigger_cluster_control_defaults_and_bounds():
         Settings(event_triggers_recovery_batch_size=1001)
 
 
+def test_recovery_intervals_allow_hourly_bounds():
+    assert Settings(a2a_inbound_task_recovery_interval_seconds=900).a2a_inbound_task_recovery_interval_seconds == 900
+    assert Settings(event_triggers_recovery_interval_seconds=900).event_triggers_recovery_interval_seconds == 900
+    with pytest.raises(ValueError):
+        Settings(a2a_inbound_task_recovery_interval_seconds=3601)
+    with pytest.raises(ValueError):
+        Settings(event_triggers_recovery_interval_seconds=3601)
+
+
 def test_agent_max_tool_iterations_env_override(monkeypatch):
     monkeypatch.setenv("AGENT_MAX_TOOL_ITERATIONS", "5")
     s = Settings()
